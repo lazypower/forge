@@ -311,7 +311,6 @@ func TestRetirementPreventsKeyReuseAndClearsDetail(t *testing.T) {
 	assert.Zero(t, stored.ApplicationID)
 	assert.Empty(t, strings.TrimRight(stored.CredentialID, " "))
 	assert.Empty(t, stored.Scope)
-	assert.Empty(t, stored.Profile)
 	assert.Empty(t, stored.RegisteredClientLabel)
 	assert.Empty(t, stored.RegisteredInstallationLabel)
 	assert.Empty(t, stored.Harness)
@@ -355,7 +354,6 @@ func TestReceiptNeverPersistsSecretsOrRequestContent(t *testing.T) {
 	assert.Equal(t, request.Authority.OAuthGrantID, receipt.GrantID)
 	assert.Equal(t, request.Authority.CredentialJTI, receipt.CredentialID)
 	assert.Equal(t, request.Authority.Scope, receipt.Scope)
-	assert.Equal(t, request.Authority.Profile, receipt.Profile)
 	assert.Equal(t, request.Authority.RegisteredClientLabel, receipt.RegisteredClientLabel)
 	assert.Equal(t, request.Authority.RegisteredInstallationLabel, receipt.RegisteredInstallationLabel)
 	assert.Equal(t, request.ClientAttribution, result.ClientAttribution)
@@ -420,11 +418,11 @@ func testReceiptRequest(key, input string) Request {
 		Tool: "work_plan.begin", SchemaVersion: "1", IdempotencyKey: key, ExpandedInput: []byte(input),
 		ClientAttribution: ClientAttribution{Harness: "Example Harness", HarnessVersion: "1.0", Model: "Example Model", Source: "client-reported"},
 		Authority: Authority{
-			Profile: "work-planning", RegisteredClientLabel: "Example Client", RegisteredInstallationLabel: "Example Installation",
+			RegisteredClientLabel: "Example Client", RegisteredInstallationLabel: "Example Installation",
 			PrincipalID: 1, OAuthApplicationID: 2, OAuthGrantID: 3,
 			CredentialJTI: "22222222-2222-4222-8222-222222222222",
 			Audience:      "https://forge.example/mcp",
-			Scope:         "read:repository write:issue write:repository",
+			Scope:         "read:repository work:plan",
 		},
 	}
 }

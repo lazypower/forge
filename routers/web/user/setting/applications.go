@@ -25,8 +25,9 @@ const (
 
 type oauth2GrantView struct {
 	*auth_model.OAuth2Grant
-	MCPProfile oauth2_provider.MCPProfile
-	MCPUsable  bool
+	MCP       bool
+	MCPScope  oauth2_provider.MCPGrantScope // zero for a legacy or malformed scope, which is never usable
+	MCPUsable bool
 }
 
 // Applications render manage access token page
@@ -166,12 +167,9 @@ func loadApplicationsData(ctx *context.Context) {
 		for _, grant := range grants {
 			view := oauth2GrantView{OAuth2Grant: grant}
 			if grant.Application.IsMCPClientRegistration() {
-				view.MCPProfile, err = oauth2_provider.MCPProfileForScope(grant.Scope)
-				if err != nil {
-					ctx.ServerError("MCPProfileForScope", err)
-					return
-				}
-				_, err = oauth2_provider.MCPProfileForAccessToken(grant.Application, grant)
+				view.MCP = true
+				view.MCPScope, _ = oauth2_provider.ParseMCPGrantScope(grant.Scope)
+				_, err = oauth2_provider.MCPGrantScopeForAccessToken(grant.Application, grant)
 				view.MCPUsable = err == nil
 			}
 			views = append(views, view)

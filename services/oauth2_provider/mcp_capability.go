@@ -3,7 +3,11 @@
 
 package oauth2_provider
 
-import "gitea.dev/modules/setting"
+import (
+	"strings"
+
+	"gitea.dev/modules/setting"
+)
 
 // MCPCapability is an MCP-audience scope that permits one class of mutation.
 // It caps a credential; native repository permissions still decide each call.
@@ -36,4 +40,9 @@ func (c MCPCapability) Enabled() bool {
 	default:
 		return false
 	}
+}
+
+// DescriptionLocaleKey names the consent text describing what this capability allows.
+func (c MCPCapability) DescriptionLocaleKey() string {
+	return "auth.mcp_capability." + strings.ReplaceAll(string(c), ":", "_") // locale keys cannot contain ':'
 }

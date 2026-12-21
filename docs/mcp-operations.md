@@ -26,6 +26,8 @@ AUTHENTICATION = oauth
 CLIENT_BOOTSTRAP_ENABLED = false
 WORK_INSPECTION_ENABLED = false
 WORK_MUTATION_ENABLED = false
+ISSUE_COLLABORATION_ENABLED = false
+ACTIONS_RERUN_ENABLED = false
 ```
 
 After a restart with each intended configuration, check the behavior below.
@@ -34,12 +36,14 @@ These are startup settings, not a promise of live configuration reload.
 | Setting | Enabled behavior | Disabled behavior |
 | --- | --- | --- |
 | `ENABLED` | HTTPS MCP endpoint, credential checks, and pull inspection | No MCP endpoint; also set bootstrap false |
-| `CLIENT_BOOTSTRAP_ENABLED` | Advertised constrained public-client registration; requires enabled OAuth MCP | New bootstrap unavailable and absent from discovery; existing registrations can still authorize and refresh an enabled profile |
+| `CLIENT_BOOTSTRAP_ENABLED` | Advertised constrained public-client registration; requires enabled OAuth MCP | New bootstrap unavailable and absent from discovery; existing registrations can still authorize and refresh grants whose capabilities are enabled |
 | `WORK_INSPECTION_ENABLED` | Adds Work read tools | Pull inspection remains available with an enabled endpoint |
-| `WORK_MUTATION_ENABLED` | Offers the exact Work Planning OAuth profile and three mutation tools under OAuth | No Work Planning issuance, refresh, or invocation; retained grants remain visible as disabled, while Read continues |
+| `WORK_MUTATION_ENABLED` | Offers the `work:plan` OAuth capability and three Work mutation tools under OAuth | No new consent to `work:plan` and no Work mutation tools; established grants that include it keep working with their other members |
+| `ISSUE_COLLABORATION_ENABLED` | Adds `issue.search`, `issue_comment.list`, and `label.list`; under OAuth also offers the `issue:label` and `issue:comment` capabilities with `issue.label` and `issue.comment` | Same disablement as above for grants that include `issue:label` or `issue:comment` |
+| `ACTIONS_RERUN_ENABLED` | Offers the `actions:rerun` OAuth capability and `actions_run.rerun` under OAuth | Same disablement as above for grants that include `actions:rerun` |
 
 Flags do not opt Projects into planning, change native permissions, or revoke
-credentials. Re-enabling a profile can make its retained grant usable again;
+credentials. Re-enabling a capability can make its retained grants usable again;
 use Applications **Revoke** for permanent invalidation. A read credential may
 discover enabled mutation tools, but discovery confers no write authority.
 The temporary PAT profile is read-only and mutually exclusive with OAuth at
@@ -80,7 +84,7 @@ Do not remove application or admission-counter rows with ad hoc SQL.
 
 Provisional expiry during login or consent creates no grant. The client must
 bootstrap again. Denying first consent deletes the provisional registration;
-denying a profile replacement preserves the existing grant. A source-rotating
+denying a scope replacement preserves the existing grant. A source-rotating
 caller can fill the instance cap and temporarily deny **new onboarding** until
 expiry and cleanup. This is an accepted bounded-storage availability tradeoff,
 not protection against every denial of service; established authorization,
@@ -104,9 +108,9 @@ refresh, and MCP calls are outside this bootstrap admission budget.
   the runtime port. Require PKCE S256 and the exact MCP resource throughout
   authorization, code exchange, and refresh. Never disable TLS verification to
   make a client connect.
-- Consent shows the requested profile, exact scopes, client-provided/unverified
-  labels, and callback context. A familiar name does not prove software
-  identity. Profile change needs explicit new consent and invalidates all old
+- Consent shows the read baseline, each requested capability, exact scopes,
+  client-provided/unverified labels, and callback context. A familiar name
+  does not prove software identity. A scope change needs explicit new consent and invalidates all old
   code, access, and refresh lineages atomically on approval.
 - Each independent installation stores its own client ID and credentials even
   when labels match. Revoke one and check the other still reads and refreshes.
@@ -148,13 +152,14 @@ fresh evaluation:
 3. Start the new build with every MCP capability disabled. Record a private
    zero-row check for MCP registrations, grants/codes, and receipts before any
    onboarding. Check the current schema includes v346 registration lifecycle,
-   v347 credential-rotation time, and v348 attribution, with receipt indexes
-   intact and no former `actor_trust` field. A fresh model schema and the static
-   empty amended v345→v348 sequence are the supported test cases; running a
+   v347 credential-rotation time, v348 attribution, and v349 removal of the
+   receipt `profile` column, with receipt indexes intact and no former
+   `actor_trust` field. A fresh model schema and the static amended
+   v345→v349 sequence are the supported test cases; running a
    migration test is not evidence that the live database was rebuilt.
 4. Enable only the selected experimental capabilities, then run the amended
    two-installation scenario with synthetic repositories and names. Capture
-   first browser consent, settings, profile replacement, revoke/reconnect, and
+   first browser consent, settings, scope replacement, revoke/reconnect, and
    Project/Issue provenance. Check bootstrap/mutation disablement separately.
 5. Retain exact checks and observed results, clearly distinguishing automated
    tests, fixture renders, and live behavior. Record unavailable databases or

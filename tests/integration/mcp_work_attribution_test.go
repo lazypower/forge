@@ -73,7 +73,7 @@ func TestMCPWorkAttributionHTTPBoundary(t *testing.T) {
 	defer test.MockVariableValue(&testWebRoutes, routers.NormalRoutes())()
 	app, err := auth_model.CreateMCPClientRegistration(t.Context(), "Registered HTTP harness", "Example installation", []string{"http://127.0.0.1/callback"}, auth_model.MCPRedirectClassLoopback, time.Now().Add(time.Minute), 1000)
 	require.NoError(t, err)
-	app, grant, _, err := auth_model.ApproveMCPClientRegistration(t.Context(), app.ID, 5, oauth2_provider.MCPWorkWriteScope, "", "http://127.0.0.1/callback", "mcp-integration-challenge", "S256", setting.MCPResource(), time.Now())
+	app, grant, _, err := auth_model.ApproveMCPClientRegistration(t.Context(), app.ID, 5, "read:repository work:plan", "", "http://127.0.0.1/callback", "mcp-integration-challenge", "S256", setting.MCPResource(), time.Now())
 	require.NoError(t, err)
 	token := signMCPConformanceAccessToken(t, grant.ID, oauth2_provider.TokenIssuer(), strconv.FormatInt(grant.UserID, 10), []string{setting.MCPResource()}, time.Now().Add(time.Hour))
 
@@ -113,8 +113,7 @@ func TestMCPWorkAttributionHTTPBoundary(t *testing.T) {
 		assert.Equal(t, app.ID, receipt.ApplicationID)
 		assert.Equal(t, grant.ID, receipt.GrantID)
 		assert.NotEmpty(t, receipt.CredentialID)
-		assert.Equal(t, string(auth_model.MCPProfileWorkPlanning), receipt.Profile)
-		assert.Equal(t, oauth2_provider.MCPWorkWriteScope, receipt.Scope)
+		assert.Equal(t, "read:repository work:plan", receipt.Scope)
 		assert.Equal(t, "mcp", receipt.Origin)
 		assert.Equal(t, mcpwork_model.OutcomeApplied, receipt.Outcome)
 		assert.Equal(t, "HTTP harness", receipt.Harness)

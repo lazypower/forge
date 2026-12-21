@@ -50,10 +50,10 @@ func TestWorkMutationSavepointRejection(t *testing.T) {
 		Tool:              "work_plan.revise", SchemaVersion: "1", IdempotencyKey: "integration-savepoint-rejection",
 		ExpandedInput: []byte(`{"idempotencyKey":"integration-savepoint-rejection"}`),
 		Authority: mcpwork_service.Authority{
-			Profile: "work-planning", RegisteredClientLabel: "Example Client", RegisteredInstallationLabel: "Example Installation",
+			RegisteredClientLabel: "Example Client", RegisteredInstallationLabel: "Example Installation",
 			PrincipalID: doer.ID, OAuthApplicationID: 501, OAuthGrantID: 502,
 			CredentialJTI: "55555555-5555-4555-8555-555555555555", Audience: "https://forge.example/mcp",
-			Scope: "read:repository write:issue write:repository",
+			Scope: "read:repository work:plan",
 		},
 	}, func(ctx context.Context, operation mcpwork_service.Operation) (mcpwork_service.Completion, error) {
 		commit, err := work_service.NewMutationService().RevisePlanInWorkTx(ctx, doer, request, operation)

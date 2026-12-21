@@ -33,12 +33,16 @@ is not HTTPS.
 | `ENABLED = false` | No MCP endpoint |
 | `ENABLED = true`, both Work flags false | `pull_request.inspect` only |
 | `WORK_INSPECTION_ENABLED = true` | Adds `work_item.inspect` and `work_plan.inspect` |
-| `WORK_MUTATION_ENABLED = true`, OAuth authentication | Adds `work_plan.begin`, `work_item.revise`, and `work_plan.revise` |
+| `WORK_MUTATION_ENABLED = true`, OAuth authentication | Adds `work_plan.begin`, `work_item.revise`, and `work_plan.revise`; offers the `work:plan` capability |
+| `ISSUE_COLLABORATION_ENABLED = true` | Adds `issue.search`, `issue_comment.list`, and `label.list`; with OAuth authentication also adds `issue.comment` and `issue.label` and offers the `issue:comment` and `issue:label` capabilities |
+| `ACTIONS_RERUN_ENABLED = true`, OAuth authentication | Adds `actions_run.rerun`; offers the `actions:rerun` capability |
 
-Work inspection accepts an enabled OAuth MCP profile or the explicitly
-selected read-only PAT fallback. Work mutation requires the exact OAuth
-Work Planning profile. A PAT never advertises or authorizes mutation tools even if the
-mutation flag is true. Enabling either Work flag does not opt a Project into
+Read tools accept any enabled OAuth MCP grant or the explicitly selected
+read-only PAT fallback. Each mutation tool requires an OAuth grant that
+includes its capability: `work:plan` for the Work mutation tools,
+`issue:comment` for `issue.comment`, `issue:label` for `issue.label`, and
+`actions:rerun` for `actions_run.rerun`. A PAT never advertises or authorizes
+mutation tools even if a mutation flag is true. Enabling either Work flag does not opt a Project into
 planning; the Project remains an ordinary board until an authorized user
 explicitly begins a draft plan.
 
@@ -105,9 +109,9 @@ CLIENT_BOOTSTRAP_ENABLED = true
 When enabled, Forge advertises `/login/oauth/register` as its OAuth client
 registration endpoint. Each harness installation can silently obtain a
 high-entropy public client ID. Forge issues no client secret. An optional
-registration-time `scope` is accepted only when it exactly names an enabled
-server-defined profile, then discarded; authorization and consent remain the
-only scope authority. Forge accepts no profile, repository, principal,
+registration-time `scope` is accepted only when it is a valid MCP grant scope
+whose capabilities are all enabled, then discarded; authorization and consent remain the
+only scope authority. Forge accepts no repository, principal,
 confidential-client method, software statement, fetched URL, or other extension
 metadata at bootstrap, and creates no grant, code, token, or repository
 authority before consent.
@@ -147,8 +151,8 @@ They have no compatibility boundary: no aliases, backfills, fixed-client
 transitions, or credential-lineage migration are provided. Clean-slate
 evaluation must use a fresh database and fresh credentials.
 
-Authorization requires the exact MCP resource URL, one of the exact scope
-profiles described below, and PKCE `S256`. The resource is the configured
+Authorization requires the exact MCP resource URL, a valid MCP grant scope as
+described below, and PKCE `S256`. The resource is the configured
 `ROOT_URL`, including its subpath, followed by `mcp`; the example resource is
 `https://forge.example/forge/mcp`. Access and refresh tokens are signed and
 bound to that exact audience. Refresh-token use rotates the grant counter even
@@ -169,44 +173,55 @@ interoperability with a production client bridge. It does not claim Client ID
 Metadata Documents, external issuer aliases, or broader MCP or OAuth
 conformance.
 
-### Work mutation OAuth profile
+### OAuth capability scopes
 
-`Read` requires exactly `read:repository`. When
-`WORK_MUTATION_ENABLED = true`, a bootstrapped installation may
-request the `Work Planning` profile with the exact canonical scope set
-`read:repository write:issue write:repository`, the canonical MCP audience,
-PKCE `S256`, and explicit consent. A registration itself does not select or own
-a profile. Scope order in the authorization request is immaterial, but missing,
-duplicate, unknown, or additional scopes fail closed.
+Every MCP grant scope is `read:repository` plus any subset, possibly empty, of
+the enabled capabilities:
 
-Changing an existing registration from Read to Work Planning, or back, opens
-new browser consent. Approval atomically replaces its grant and invalidates
-every old authorization code, access token, and refresh token. Old credentials
-cannot inherit the new profile or restore the previous one. Denial or failed
-replacement leaves the previous grant and credentials unchanged. Do not revoke
-first just to change profiles; the approved replacement is the boundary.
+| Capability | Enabled by | Allows, where current native permissions allow |
+| --- | --- | --- |
+| `work:plan` | `WORK_MUTATION_ENABLED` | Create, edit, close, and reopen Issues and change repository work plans |
+| `issue:label` | `ISSUE_COLLABORATION_ENABLED` | Add and remove labels on Issues and pull requests |
+| `issue:comment` | `ISSUE_COLLABORATION_ENABLED` | Post comments on Issues and pull requests |
+| `actions:rerun` | `ACTIONS_RERUN_ENABLED` | Re-run Actions workflow runs |
 
-The consent explains that Work planning can create, edit, close, and reopen
-Issues; change plan membership and dependencies; and create, activate, return
-to draft, or delete repository plans wherever current native permissions allow.
-It cannot push or merge code, administer repositories, or run agents.
+`read:repository` alone grants read access only. Scope order in the
+authorization request is immaterial; Forge stores the canonical form,
+`read:repository` first and then capabilities in the table's order. An empty,
+duplicate, unknown, or disabled member, or a missing `read:repository`, fails
+closed. Gitea scopes such as `write:issue` and `write:repository` are not MCP
+scopes, and a grant from the earlier Work Planning consent
+(`read:repository write:issue write:repository`) no longer verifies: its
+holder reconnects and consents to the capabilities it needs. A registration
+itself does not select or own a scope.
 
-Read OAuth and PAT credentials cannot invoke mutation tools. Work Planning
-OAuth tokens cannot authorize REST, and general Forge OAuth tokens cannot
-authorize MCP. Every invocation rechecks repository state, Issues and Projects
-units, dependency configuration, and the principal's current native
-permissions. Disabling Work mutation makes the Work Planning profile
-unissuable and removes the mutation tools; a retained registration or grant is
-not enabled authority.
+Requesting a different scope set for an existing registration opens new
+browser consent. Approval atomically replaces its grant and invalidates every
+old authorization code, access token, and refresh token. Old credentials cannot
+inherit the new scope or restore the previous one. Denial or failed replacement
+leaves the previous grant and credentials unchanged. Do not revoke first just
+to change scopes; the approved replacement is the boundary.
+
+The consent always states the read baseline and lists each requested
+capability with what it allows. It also states that the access cannot push or
+merge code, administer repositories, or run agents.
+
+PAT credentials and OAuth grants without a capability cannot invoke that
+capability's tools. MCP OAuth tokens cannot authorize REST, and general Forge
+OAuth tokens cannot authorize MCP. Every invocation rechecks repository state,
+units, and the principal's current native permissions. Disabling a capability's
+flag stops new consent to it and removes its tools. An established grant that
+includes it keeps verifying and refreshing but exercises only its enabled
+members, so it keeps read access and its other capabilities. Re-enabling the
+flag restores what the principal already consented to.
 
 ## Client onboarding and reconnect
 
 Point a conforming client at `https://forge.example/forge/mcp` and use automatic
 OAuth discovery and registration. The normal user flow is connect, browser
-login when needed, review the Read or Work Planning consent, and approve or
-deny. Users do not create an application in settings or copy a client ID.
+login when needed, review the requested capabilities, and approve or deny. Users do not create an application in settings or copy a client ID.
 Treat all registered names as client-provided and unverified: check the
-requested profile, exact scopes, and loopback class or HTTPS callback origin,
+requested capabilities, exact scopes, and loopback class or HTTPS callback origin,
 not just a familiar-looking client label.
 
 Client implementers can reproduce the bootstrap request below. The response
@@ -242,7 +257,7 @@ loopback redirects in one registration. Client and installation names are at
 most 128 characters, with no surrounding whitespace or control/format
 characters; redirects are at most 2,048 bytes each. Omit an unused optional
 installation name. A canonical discovered `scope` may be sent for client
-compatibility, but Forge validates and discards it. No `resource`, profile,
+compatibility, but Forge validates and discards it. No `resource`,
 principal, or repository field is accepted in the registration body: the MCP
 audience is server-defined.
 
@@ -274,11 +289,11 @@ not deduplicate registrations or share grants.
 | Local logout or loss of access/refresh credentials | Keep the saved client ID if available; reconnect through browser authorization. This does not itself revoke the server grant. |
 | Client ID is also lost, or the provisional registration expired | Bootstrap again and obtain consent; revoke any abandoned grant in Applications settings. |
 | Server grant revoked | Stop using its credentials. The inert registration remains; reconnect with it through new browser consent. |
-| Profile changes | Ask for the other exact profile and obtain new consent; discard all credentials from the replaced grant after success. |
+| Capabilities change | Ask for the new scope set and obtain new consent; discard all credentials from the replaced grant after success. |
 | Registered name, installation label, or callback must change | Bootstrap a new registration, consent, then revoke the old grant and delete the inert old registration. There is no registration-edit endpoint. |
 
 Applications settings answer **what authority is currently delegated**:
-registered client/installation metadata, server-defined profile, exact scopes,
+registered client/installation metadata, granted capabilities, exact scopes,
 authorization time, last credential issuance/rotation time, current enabled
 state, public client/PKCE and redirect class, and revoke. Rotation time is not
 last use. Ungranted finalized registrations appear separately and remain inert
@@ -380,9 +395,11 @@ labels.
 Migration v345 adds narrow MCP Work receipts and stable links to affected native
 Projects, Issues, and timeline events. Migration v348 extends the empty receipt
 schema with immutable registered client/installation labels and client-reported
-harness, optional version, optional model, and source snapshots. A receipt preserves
+harness, optional version, optional model, and source snapshots. Migration v349
+drops the receipt's consent-profile name; the exact canonical scope is the
+authority record. A receipt preserves
 operation identity, domain-separated keyed request and idempotency digests, the
-verified principal and OAuth authority snapshot (including profile and scope),
+verified principal and OAuth authority snapshot (including the exact scope),
 MCP origin, the final outcome, timestamps, and stable references. It does not
 contain a raw token, raw idempotency key, request Markdown, complete request
 body, serialized Work projection, copied readiness, or model traffic.

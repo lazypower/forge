@@ -60,9 +60,18 @@ func CreateRefComment(ctx context.Context, doer *user_model.User, repo *repo_mod
 
 // CreateIssueComment creates a plain issue comment.
 func CreateIssueComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, issue *issues_model.Issue, content string, attachments []string) (*issues_model.Comment, error) {
+	comment, effect, err := createIssueComment(ctx, doer, repo, issue, content, attachments)
+	if err != nil {
+		return nil, err
+	}
+	effect.Run(ctx)
+	return comment, nil
+}
+
+func createIssueComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, issue *issues_model.Issue, content string, attachments []string) (*issues_model.Comment, PostCommitEffect, error) {
 	if user_model.IsUserBlockedBy(ctx, doer, issue.PosterID, repo.OwnerID) {
 		if isAdmin, _ := access_model.IsUserRepoAdmin(ctx, repo, doer); !isAdmin {
-			return nil, user_model.ErrBlockedUser
+			return nil, PostCommitEffect{}, user_model.ErrBlockedUser
 		}
 	}
 
@@ -75,23 +84,21 @@ func CreateIssueComment(ctx context.Context, doer *user_model.User, repo *repo_m
 		Attachments: attachments,
 	})
 	if err != nil {
-		return nil, err
+		return nil, PostCommitEffect{}, err
 	}
 
 	mentions, err := issues_model.FindAndUpdateIssueMentions(ctx, issue, doer, comment.Content)
 	if err != nil {
-		return nil, err
+		return nil, PostCommitEffect{}, err
 	}
 
 	// reload issue to ensure it has the latest data, especially the number of comments
 	issue, err = issues_model.GetIssueByID(ctx, issue.ID)
 	if err != nil {
-		return nil, err
+		return nil, PostCommitEffect{}, err
 	}
 
-	notify_service.CreateIssueComment(ctx, doer, repo, issue, comment, mentions)
-
-	return comment, nil
+	return comment, PostCommitEffect{kind: "comment", doer: doer, repo: repo, issue: issue, comment: comment, mentions: mentions}, nil
 }
 
 // UpdateComment updates information of comment.

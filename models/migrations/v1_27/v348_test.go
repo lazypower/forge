@@ -14,9 +14,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type freshAttributedReceipt mcpwork_model.Receipt
+type freshAttributedReceipt mcpWorkClientAttribution
 
 func (*freshAttributedReceipt) TableName() string { return "fresh_attributed_receipt" }
+
+func attributedReceiptFixture() *mcpWorkClientAttribution {
+	return &mcpWorkClientAttribution{
+		Receipt: mcpWorkReceipt{
+			OperationUUID: "11111111-1111-4111-8111-111111111111", PrincipalID: 1,
+			AudienceDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			KeyDigest:      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			RequestDigest:  "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+			Tool:           "work_plan.begin", SchemaVersion: "1", ApplicationID: 2, GrantID: 3,
+			CredentialID: "22222222-2222-4222-8222-222222222222", Scope: "read:repository write:issue write:repository",
+			Origin: "mcp", Outcome: string(mcpwork_model.OutcomeApplied),
+		},
+		Profile:               "work-planning",
+		RegisteredClientLabel: "Example Client", RegisteredInstallationLabel: "Example Installation",
+		Harness: "Example Harness", Model: "Example Model", AttributionSource: "client-reported",
+	}
+}
 
 func Test_AddMCPWorkClientAttribution(t *testing.T) {
 	x, cleanup := migrationtest.PrepareTestEnv(t, 0)
@@ -36,28 +53,18 @@ func Test_AddMCPWorkClientAttribution(t *testing.T) {
 	for _, columns := range [][]string{{"operation_uuid"}, {"principal_id"}, {"application_id"}, {"grant_id"}, {"committed_unix"}, {"tombstoned_unix"}} {
 		assert.True(t, hasIndexWithColumns(indexes, columns, false))
 	}
-	count, err := x.Count(new(mcpwork_model.Receipt))
+	count, err := x.Count(new(mcpWorkClientAttribution))
 	require.NoError(t, err)
 	assert.Zero(t, count)
-	receipt := &mcpwork_model.Receipt{
-		OperationUUID: "11111111-1111-4111-8111-111111111111", PrincipalID: 1,
-		AudienceDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		KeyDigest:      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-		RequestDigest:  "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-		Tool:           "work_plan.begin", SchemaVersion: "1", ApplicationID: 2, GrantID: 3,
-		CredentialID: "22222222-2222-4222-8222-222222222222", Scope: "read:repository write:issue write:repository",
-		Origin: "mcp", Outcome: mcpwork_model.OutcomeApplied, Profile: "work-planning",
-		RegisteredClientLabel: "Example Client", RegisteredInstallationLabel: "Example Installation",
-		Harness: "Example Harness", Model: "Example Model", AttributionSource: "client-reported",
-	}
+	receipt := attributedReceiptFixture()
 	_, err = x.Insert(receipt)
 	require.NoError(t, err)
 	duplicate := *receipt
-	duplicate.ID = 0
+	duplicate.Receipt.ID = 0
 	_, err = x.Insert(&duplicate)
 	require.Error(t, err)
-	stored := new(mcpwork_model.Receipt)
-	has, err := x.ID(receipt.ID).Get(stored)
+	stored := new(mcpWorkClientAttribution)
+	has, err := x.ID(receipt.Receipt.ID).Get(stored)
 	require.NoError(t, err)
 	require.True(t, has)
 	assert.Equal(t, receipt.RegisteredClientLabel, stored.RegisteredClientLabel)

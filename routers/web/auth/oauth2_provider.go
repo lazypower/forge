@@ -410,7 +410,6 @@ func AuthorizeOAuth(ctx *context.Context) {
 
 	// check if additional scopes
 	ctx.Data["AdditionalScopes"] = oauth2_provider.GrantAdditionalScopes(form.Scope) != auth.AccessTokenScopeAll
-	ctx.Data["MCPWorkWriteConsent"] = app.IsMCPClientRegistration() && form.Scope == oauth2_provider.MCPWorkWriteScope
 	if app.IsMCPClientRegistration() {
 		callbackContext, err := oauth2_provider.MCPConsentCallbackContext(app, form.RedirectURI)
 		if err != nil {
@@ -420,13 +419,13 @@ func AuthorizeOAuth(ctx *context.Context) {
 		ctx.Data["MCPClientProvided"] = true
 		ctx.Data["MCPInstallationLabel"] = app.MCPInstallationLabel
 		ctx.Data["MCPCallbackContext"] = callbackContext
-		profile, err := oauth2_provider.MCPProfileForScope(form.Scope)
+		grantScope, err := oauth2_provider.ParseMCPGrantScope(form.Scope)
 		if err != nil {
 			handleServerError(ctx, form.State, "")
 			return
 		}
-		ctx.Data["MCPProfile"] = profile
-		ctx.Data["MCPProfileReplacement"] = grant != nil && grant.Scope != form.Scope
+		ctx.Data["MCPGrantScope"] = grantScope
+		ctx.Data["MCPGrantReplacement"] = grant != nil && grant.Scope != form.Scope
 	}
 
 	// show authorize page to grant access

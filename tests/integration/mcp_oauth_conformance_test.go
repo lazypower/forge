@@ -179,7 +179,7 @@ func authorizeMCPThroughForge(t *testing.T, client *http.Client, callbackURL str
 			"client_id":    {query.Get("client_id")},
 			"redirect_uri": {callbackURL},
 			"state":        {query.Get("state")},
-			"scope":        {oauth2_provider.MCPWorkWriteScope},
+			"scope":        {"read:repository work:plan"},
 			"resource":     {query.Get("resource")},
 			"granted":      {"true"},
 		}
@@ -325,6 +325,7 @@ func TestMCPOAuthConformanceWithOfficialClient(t *testing.T) {
 	defer test.MockVariableValue(&setting.MCP.Enabled, true)()
 	defer test.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth)()
 	defer test.MockVariableValue(&setting.MCP.WorkMutationEnabled, true)()
+	defer test.MockVariableValue(&setting.MCP.ActionsRerunEnabled, false)()
 	defer test.MockVariableValue(&setting.MCP.ClientBootstrapEnabled, true)()
 	defer test.MockVariableValue(&setting.OAuth2.Enabled, true)()
 	defer test.MockVariableValue(&setting.OAuth2.JWTClaimIssuer, forgeServer.URL+"/forge")()
@@ -353,7 +354,7 @@ func TestMCPOAuthConformanceWithOfficialClient(t *testing.T) {
 		GrantTypes:              []string{"authorization_code", "refresh_token"},
 		ResponseTypes:           []string{"code"},
 		ApplicationType:         "native",
-		Scope:                   oauth2_provider.MCPWorkWriteScope,
+		Scope:                   "read:repository work:plan",
 	})
 	require.NoError(t, err)
 	registrationResponse, err := forgeServer.Client().Post(
@@ -515,7 +516,7 @@ func TestMCPOAuthConformanceWithOfficialClient(t *testing.T) {
 		writeVerifier := "mcp-write-verifier-012345678901234567890123456789012345678901234567"
 		writeChallenge := sha256.Sum256([]byte(writeVerifier))
 		writeState := "mcp-write-state"
-		writeScope := "write:repository read:repository write:issue"
+		writeScope := "work:plan read:repository"
 		authorizeValues := url.Values{
 			"client_id":             {writeApp.ClientID},
 			"redirect_uri":          {callbackURL},
@@ -535,10 +536,11 @@ func TestMCPOAuthConformanceWithOfficialClient(t *testing.T) {
 		}
 		for _, invalidScope := range []string{
 			"",
-			"read:repository write:issue",
-			"read:repository write:issue write:issue write:repository",
-			"read:repository write:issue write:user",
-			"read:repository write:issue write:repository read:user",
+			"work:plan",
+			"read:repository write:issue write:repository",
+			"read:repository work:plan work:plan",
+			"read:repository work:plan read:user",
+			"read:repository actions:rerun",
 		} {
 			invalidValues := url.Values{}
 			for key, values := range authorizeValues {
@@ -562,16 +564,15 @@ func TestMCPOAuthConformanceWithOfficialClient(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		consentText := strings.Join(strings.Fields(document.Text()), " ")
 		for _, expected := range []string{
-			"create, edit, close, and reopen issues",
-			"change work-plan memberships and dependencies",
-			"create, activate, return to draft, or delete repository work plans",
+			"inspect repositories, pull requests, issues, labels, comments, and work plans you can read",
+			"work:plan: create, edit, close, and reopen issues and change repository work plans",
 			"cannot push or merge code, administer repositories, or run agents",
 		} {
 			assert.Contains(t, consentText, expected)
 		}
 		canonicalScope, exists := document.Find(`input[name="scope"]`).Attr("value")
 		require.True(t, exists)
-		assert.Equal(t, oauth2_provider.MCPWorkWriteScope, canonicalScope)
+		assert.Equal(t, "read:repository work:plan", canonicalScope)
 
 		consent := url.Values{
 			"client_id":    {writeApp.ClientID},
@@ -641,7 +642,7 @@ func TestMCPOAuthConformanceWithOfficialClient(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, writeGrant)
 		assert.NotEqual(t, grant.ID, writeGrant.ID)
-		assert.Equal(t, oauth2_provider.MCPWorkWriteScope, writeGrant.Scope)
+		assert.Equal(t, "read:repository work:plan", writeGrant.Scope)
 
 		wrongPKCECode, err := writeGrant.GenerateNewAuthorizationCode(t.Context(), callbackURL, base64.RawURLEncoding.EncodeToString(writeChallenge[:]), "S256", resource)
 		require.NoError(t, err)
@@ -731,17 +732,21 @@ func TestMCPOAuthConformanceWithOfficialClient(t *testing.T) {
 		resp.Body.Close()
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
+		// Disabling a capability narrows the established grant: it still authenticates but cannot plan.
 		setting.MCP.WorkMutationEnabled = false
-		assertOfficialMCPChallenge(t, forgeServer.URL+"/forge/mcp", httpClient, replacementTokens.AccessToken, http.StatusUnauthorized, "invalid_token", resource, authorizationCode)
-		disabledRefresh := url.Values{
-			"grant_type":    {"refresh_token"},
-			"client_id":     {writeApp.ClientID},
-			"refresh_token": {replacementTokens.RefreshToken},
-		}
-		resp, err = tokenClient.PostForm(strings.TrimSuffix(setting.AppURL, "/")+"/login/oauth/access_token", disabledRefresh)
+		narrowedSession, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "forge-narrowed-grant", Version: "1"}, nil).Connect(t.Context(), &mcpsdk.StreamableClientTransport{
+			Endpoint: forgeServer.URL + "/forge/mcp", HTTPClient: httpClient,
+			OAuthHandler: &mcpOAuthChallengeRecorder{token: replacementTokens.AccessToken}, DisableStandaloneSSE: true,
+		}, nil)
 		require.NoError(t, err)
-		resp.Body.Close()
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		narrowed := callMCPWorkTool(t, narrowedSession, "work_plan.begin", map[string]any{
+			"repository":     map[string]any{"owner": writeRepo.OwnerName, "name": writeRepo.Name},
+			"idempotencyKey": "claude-localhost-work-plan-0002",
+			"begin":          map[string]any{"kind": "new", "title": "Narrowed grant"},
+		})
+		assert.Equal(t, "error", narrowed["status"])
+		assert.Equal(t, "not_permitted", narrowed["problem"].(map[string]any)["code"])
+		require.NoError(t, narrowedSession.Close())
 		setting.MCP.WorkMutationEnabled = true
 
 		require.NoError(t, auth_model.RevokeOAuth2Grant(t.Context(), writeGrant.ID, writeGrant.UserID))

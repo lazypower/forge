@@ -15,14 +15,17 @@ import (
 // PostCommitEffect describes one existing notifier call that must run only
 // after the surrounding domain transaction commits.
 type PostCommitEffect struct {
-	kind       string
-	doer       *user_model.User
-	issue      *issues_model.Issue
-	comment    *issues_model.Comment
-	mentions   []*user_model.User
-	oldTitle   string
-	oldContent string
-	closed     bool
+	kind          string
+	doer          *user_model.User
+	repo          *repo_model.Repository
+	issue         *issues_model.Issue
+	comment       *issues_model.Comment
+	mentions      []*user_model.User
+	oldTitle      string
+	oldContent    string
+	closed        bool
+	addedLabels   []*issues_model.Label
+	removedLabels []*issues_model.Label
 }
 
 // Run dispatches the existing notifier fanout. Notifiers own their error
@@ -37,6 +40,10 @@ func (effect PostCommitEffect) Run(ctx context.Context) {
 		notify_service.IssueChangeContent(ctx, effect.doer, effect.issue, effect.oldContent)
 	case "status":
 		notify_service.IssueChangeStatus(ctx, effect.doer, "", effect.issue, effect.comment, effect.closed)
+	case "comment":
+		notify_service.CreateIssueComment(ctx, effect.doer, effect.repo, effect.issue, effect.comment, effect.mentions)
+	case "labels":
+		notify_service.IssueChangeLabels(ctx, effect.doer, effect.issue, effect.addedLabels, effect.removedLabels)
 	}
 }
 
@@ -90,4 +97,48 @@ func SetWorkIssueStateInTx(ctx context.Context, issue *issues_model.Issue, doer 
 	}
 	effect := &PostCommitEffect{kind: "status", doer: doer, issue: issue, comment: comment, closed: closed}
 	return comment, true, effect, nil
+}
+
+// CreateWorkIssueCommentInTx creates one plain comment, including mention
+// relations, in the caller-owned transaction. Notification fanout is returned
+// as an effect so a rolled-back or replayed receipt never notifies.
+func CreateWorkIssueCommentInTx(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, issue *issues_model.Issue, content string) (*issues_model.Comment, PostCommitEffect, error) {
+	return createIssueComment(ctx, doer, repo, issue, content, nil)
+}
+
+// ChangeWorkIssueLabelsInTx converges an issue to desired labels with the
+// native replacement rules, including exclusive scopes, and reports the
+// effective change. Desired labels later in the slice win an exclusive scope.
+func ChangeWorkIssueLabelsInTx(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, desired []*issues_model.Label) (bool, *PostCommitEffect, error) {
+	before, err := issues_model.GetLabelsByIssueID(ctx, issue.ID)
+	if err != nil {
+		return false, nil, err
+	}
+	if err := issues_model.ReplaceIssueLabels(ctx, issue, desired, doer); err != nil {
+		return false, nil, err
+	}
+	after, err := issues_model.GetLabelsByIssueID(ctx, issue.ID)
+	if err != nil {
+		return false, nil, err
+	}
+	issue.Labels = after
+	added, removed := labelDifference(after, before), labelDifference(before, after)
+	if len(added) == 0 && len(removed) == 0 {
+		return false, nil, nil
+	}
+	return true, &PostCommitEffect{kind: "labels", doer: doer, issue: issue, addedLabels: added, removedLabels: removed}, nil
+}
+
+func labelDifference(labels, subtract []*issues_model.Label) []*issues_model.Label {
+	present := make(map[int64]struct{}, len(subtract))
+	for _, label := range subtract {
+		present[label.ID] = struct{}{}
+	}
+	var difference []*issues_model.Label
+	for _, label := range labels {
+		if _, ok := present[label.ID]; !ok {
+			difference = append(difference, label)
+		}
+	}
+	return difference
 }

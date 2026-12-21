@@ -5,18 +5,15 @@ package mcp
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"strconv"
 	"strings"
 	"time"
 
-	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	mcpwork_model "gitea.dev/models/mcpwork"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/json"
-	"gitea.dev/modules/setting"
 	mcpwork_service "gitea.dev/services/mcpwork"
 	"gitea.dev/services/oauth2_provider"
 	work_service "gitea.dev/services/work"
@@ -94,7 +91,6 @@ type workMutationAuthority struct {
 	CredentialJTI               string
 	Audience                    string
 	Scope                       string
-	Profile                     string
 	RegisteredClientLabel       string
 	RegisteredInstallationLabel string
 	ClientAttribution           mcpwork_service.ClientAttribution
@@ -124,12 +120,7 @@ func newBoundWorkMutationService(mutations *work_service.MutationService, receip
 }
 
 func newProductionWorkMutationService() workMutationService {
-	secret := sha256.Sum256(append([]byte("mcp-work-receipt\x00"), []byte(setting.SecretKey)...))
-	receipts, err := mcpwork_service.NewService(secret[:])
-	if err != nil {
-		panic(err)
-	}
-	return newBoundWorkMutationService(work_service.NewMutationService(), receipts)
+	return newBoundWorkMutationService(work_service.NewMutationService(), newProductionReceiptService())
 }
 
 func (service *boundWorkMutationService) BeginPlan(ctx context.Context, doer *user_model.User, authority workMutationAuthority, request workPlanBeginRequest) (*workMutationExecution, error) {
@@ -207,7 +198,7 @@ func (service *boundWorkMutationService) execute(ctx context.Context, doer *user
 		Authority: mcpwork_service.Authority{
 			PrincipalID: authority.PrincipalID, OAuthApplicationID: authority.OAuthApplicationID,
 			OAuthGrantID: authority.OAuthGrantID, CredentialJTI: authority.CredentialJTI,
-			Audience: authority.Audience, Scope: authority.Scope, Profile: authority.Profile,
+			Audience: authority.Audience, Scope: authority.Scope,
 			RegisteredClientLabel: authority.RegisteredClientLabel, RegisteredInstallationLabel: authority.RegisteredInstallationLabel,
 		},
 	}
@@ -319,24 +310,13 @@ func (tools *workMutationTools) execute(ctx context.Context, request *mcpsdk.Cal
 	}
 	defer release()
 
-	doer, err := tools.principal(executionCtx)
-	if err != nil {
+	doer, authority, problem := authorizedMutation(executionCtx, request, tools.principal, tools.credential, oauth2_provider.MCPCapabilityWorkPlan)
+	switch problem {
+	case "":
+	case "client_attribution_required":
+		return workMutationErrorResult(content, problem, "valid MCP client attribution is required", false)
+	default:
 		return workMutationErrorResult(content, "not_permitted", "work mutation is not permitted", false)
-	}
-	credential, err := tools.credential(executionCtx)
-	if err != nil || credential.Principal.ID != doer.ID ||
-		credential.Profile != auth_model.MCPProfileWorkPlanning || credential.CanonicalScope != oauth2_provider.MCPWorkWriteScope {
-		return workMutationErrorResult(content, "not_permitted", "work mutation is not permitted", false)
-	}
-	attribution, err := workClientAttribution(request)
-	if err != nil {
-		return workMutationErrorResult(content, "client_attribution_required", "valid MCP client attribution is required", false)
-	}
-	authority := workMutationAuthority{
-		PrincipalID: doer.ID, OAuthApplicationID: credential.Application.ID, OAuthGrantID: credential.Grant.ID,
-		CredentialJTI: credential.CredentialID, Audience: setting.MCPResource(), Scope: credential.CanonicalScope,
-		Profile: string(credential.Profile), RegisteredClientLabel: credential.Application.Name,
-		RegisteredInstallationLabel: credential.Application.MCPInstallationLabel, ClientAttribution: attribution,
 	}
 	execution, err := mutate(executionCtx, doer, authority)
 	if err != nil {

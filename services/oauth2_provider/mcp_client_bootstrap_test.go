@@ -27,7 +27,7 @@ func TestMCPClientBootstrapRedirectValidation(t *testing.T) {
 		{name: "https", request: MCPClientRegistrationRequest{ClientName: "Harness", RedirectURIs: []string{"https://client.example/callback?channel=A"}}, wantClass: auth_model.MCPRedirectClassHTTPS},
 		{name: "ipv4 loopback", request: MCPClientRegistrationRequest{ClientName: "Harness", ApplicationType: "native", RedirectURIs: []string{"http://127.0.0.1/callback"}}, wantClass: auth_model.MCPRedirectClassLoopback},
 		{name: "ipv6 loopback", request: MCPClientRegistrationRequest{ClientName: "Harness", TokenEndpointAuthMethod: "none", GrantTypes: []string{"refresh_token", "authorization_code"}, ResponseTypes: []string{"code"}, RedirectURIs: []string{"http://[::1]:49200/callback"}}, wantClass: auth_model.MCPRedirectClassLoopback},
-		{name: "localhost loopback with read scope", request: MCPClientRegistrationRequest{ClientName: "Claude Code", ApplicationType: "native", Scope: MCPReadScope, RedirectURIs: []string{"http://localhost:49200/callback"}}, wantClass: auth_model.MCPRedirectClassLoopback},
+		{name: "localhost loopback with read scope", request: MCPClientRegistrationRequest{ClientName: "Claude Code", ApplicationType: "native", Scope: "read:repository", RedirectURIs: []string{"http://localhost:49200/callback"}}, wantClass: auth_model.MCPRedirectClassLoopback},
 	}
 	for _, test := range valid {
 		t.Run(test.name, func(t *testing.T) {
@@ -73,7 +73,7 @@ func TestMCPClientBootstrapRedirectValidation(t *testing.T) {
 func TestMCPClientBootstrapScopeCompatibility(t *testing.T) {
 	defer test_module.MockVariableValue(&setting.MCP.ClientBootstrapMaxRedirectURIs, 5)()
 	request := MCPClientRegistrationRequest{
-		ClientName: "Claude Code", ApplicationType: "native", Scope: MCPWorkWriteScope,
+		ClientName: "Claude Code", ApplicationType: "native", Scope: "read:repository work:plan",
 		RedirectURIs: []string{"http://localhost:49152/callback"},
 	}
 	_, err := validateMCPClientRegistrationRequest(&request)
@@ -83,6 +83,19 @@ func TestMCPClientBootstrapScopeCompatibility(t *testing.T) {
 	redirectClass, err := validateMCPClientRegistrationRequest(&request)
 	require.NoError(t, err)
 	assert.Equal(t, auth_model.MCPRedirectClassLoopback, redirectClass)
+
+	request.Scope = "issue:comment read:repository"
+	_, err = validateMCPClientRegistrationRequest(&request)
+	assert.ErrorIs(t, err, ErrInvalidMCPClientMetadata)
+	defer test_module.MockVariableValue(&setting.MCP.IssueCollaborationEnabled, true)()
+	_, err = validateMCPClientRegistrationRequest(&request)
+	require.NoError(t, err)
+
+	for _, scope := range []string{"read:repository write:issue write:repository", "work:plan", "read:repository work:plan work:plan"} {
+		request.Scope = scope
+		_, err = validateMCPClientRegistrationRequest(&request)
+		assert.ErrorIs(t, err, ErrInvalidMCPClientMetadata, scope)
+	}
 }
 
 func TestMCPClientBootstrapCreatesNoAuthority(t *testing.T) {
@@ -97,7 +110,7 @@ func TestMCPClientBootstrapCreatesNoAuthority(t *testing.T) {
 		ClientName:       "Planning harness",
 		InstallationName: "laptop",
 		RedirectURIs:     []string{"http://127.0.0.1/callback"},
-		Scope:            MCPReadScope,
+		Scope:            "read:repository",
 	}, now)
 	require.NoError(t, err)
 	assert.NotEmpty(t, response.ClientID)

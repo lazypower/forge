@@ -141,17 +141,17 @@ func assertMCPGrantLineageRejected(t *testing.T, app *auth_model.OAuth2Applicati
 	}
 }
 
-func TestMCPGrantProfileReplacement(t *testing.T) {
+func TestMCPGrantScopeReplacement(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	login := prepareMCPGrantBrowser(t)
 	app := newMCPGrantRegistration(t, "Profile transition harness", "installation")
 	control := newMCPGrantRegistration(t, "Profile transition harness", "installation")
-	controlCode, _ := consentMCPGrant(t, login, control, oauth2_provider.MCPReadScope, true)
+	controlCode, _ := consentMCPGrant(t, login, control, "read:repository", true)
 	controlTokens := exchangeMCPGrantCode(t, control, controlCode, http.StatusOK)
 	var oldCodes []string
 	var oldTokens []*oauth2_provider.AccessTokenResponse
 	var previousGrantID int64
-	for _, scope := range []string{oauth2_provider.MCPReadScope, oauth2_provider.MCPWorkWriteScope, oauth2_provider.MCPReadScope} {
+	for _, scope := range []string{"read:repository", "read:repository work:plan", "read:repository"} {
 		code, _ := consentMCPGrant(t, login, app, scope, true)
 		grant := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 2})
 		assert.Equal(t, scope, grant.Scope)
@@ -167,14 +167,14 @@ func TestMCPGrantProfileReplacement(t *testing.T) {
 		oldTokens = append(oldTokens, tokens, rotated)
 		oldCodes = append(oldCodes, code)
 
-		// Same-profile consent preserves the grant and leaves another unspent code to invalidate.
+		// Same-scope consent preserves the grant and leaves another unspent code to invalidate.
 		pendingCode, _ := consentMCPGrant(t, login, app, scope, true)
 		oldCodes = append(oldCodes, pendingCode)
 		beforeDenial := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ID: grant.ID})
 		assert.Positive(t, beforeDenial.CredentialRotatedUnix)
-		otherScope := oauth2_provider.MCPReadScope
-		if scope == oauth2_provider.MCPReadScope {
-			otherScope = oauth2_provider.MCPWorkWriteScope
+		otherScope := "read:repository"
+		if scope == "read:repository" {
+			otherScope = "read:repository work:plan"
 		}
 		consentMCPGrant(t, login, app, otherScope, false)
 		afterDenial := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ID: grant.ID})
@@ -196,8 +196,8 @@ func TestMCPGrantInstallationIsolation(t *testing.T) {
 	second := bootstrapMCPGrantRegistration(t, "Same harness", "Same installation label")
 	require.NotEqual(t, first.ID, second.ID)
 	require.NotEqual(t, first.ClientID, second.ClientID)
-	firstCode, _ := consentMCPGrant(t, login, first, oauth2_provider.MCPReadScope, true)
-	secondCode, _ := consentMCPGrant(t, login, second, oauth2_provider.MCPReadScope, true)
+	firstCode, _ := consentMCPGrant(t, login, first, "read:repository", true)
+	secondCode, _ := consentMCPGrant(t, login, second, "read:repository", true)
 	firstTokens := exchangeMCPGrantCode(t, first, firstCode, http.StatusOK)
 	secondTokens := exchangeMCPGrantCode(t, second, secondCode, http.StatusOK)
 	assert.NotEqual(t, firstTokens.RefreshToken, secondTokens.RefreshToken)
@@ -208,14 +208,14 @@ func TestMCPGrantInstallationIsolation(t *testing.T) {
 	rotated := refreshMCPGrant(t, first, firstTokens.RefreshToken, http.StatusOK)
 	assert.Equal(t, secondGrant, unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ID: secondGrant.ID}))
 	MakeRequest(t, newMCPDiscoverRequest(t, "/mcp").AddTokenAuth(secondTokens.AccessToken), http.StatusOK)
-	pendingCode, _ := consentMCPGrant(t, login, first, oauth2_provider.MCPReadScope, true)
+	pendingCode, _ := consentMCPGrant(t, login, first, "read:repository", true)
 	login.MakeRequest(t, NewRequest(t, http.MethodPost, fmt.Sprintf("/user/settings/applications/oauth2/%d/revoke/%d", first.ID, firstGrant.ID)), http.StatusOK)
 	unittest.AssertNotExistsBean(t, &auth_model.OAuth2Grant{ID: firstGrant.ID})
 	unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Application{ID: first.ID, MCPRegistrationState: auth_model.MCPRegistrationStateFinalized})
 	assertMCPGrantLineageRejected(t, first, []string{firstCode, pendingCode}, []*oauth2_provider.AccessTokenResponse{firstTokens, rotated})
 	secondRotated := refreshMCPGrant(t, second, secondTokens.RefreshToken, http.StatusOK)
 
-	reconnectedCode, _ := consentMCPGrant(t, login, first, oauth2_provider.MCPReadScope, true)
+	reconnectedCode, _ := consentMCPGrant(t, login, first, "read:repository", true)
 	reconnected := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ApplicationID: first.ID, UserID: 2})
 	assert.NotEqual(t, firstGrant.ID, reconnected.ID)
 	reconnectedTokens := exchangeMCPGrantCode(t, first, reconnectedCode, http.StatusOK)
@@ -238,10 +238,10 @@ func TestMCPGrantAuthorityInspection(t *testing.T) {
 		assert.Contains(t, visible, installationLabel)
 		assert.NotContains(t, visible, app.ClientID)
 	}
-	code, consent := consentMCPGrant(t, login, app, oauth2_provider.MCPWorkWriteScope, true)
+	code, consent := consentMCPGrant(t, login, app, "read:repository work:plan", true)
 	assertEscaped(consent)
 	consentText := strings.Join(strings.Fields(consent.Text()), " ")
-	for _, expected := range []string{"Work Planning", oauth2_provider.MCPWorkWriteScope, "client-provided", "not verified", "Local application (loopback)", "cannot push or merge code, administer repositories, or run agents"} {
+	for _, expected := range []string{"work:plan: create, edit, close, and reopen issues", "read:repository work:plan", "client-provided", "not verified", "Local application (loopback)", "cannot push or merge code, administer repositories, or run agents"} {
 		assert.Contains(t, consentText, expected)
 	}
 	grant := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 2})
@@ -261,7 +261,7 @@ func TestMCPGrantAuthorityInspection(t *testing.T) {
 	}
 	row := grantRow(settingsDocument())
 	rowText := strings.Join(strings.Fields(row.Text()), " ")
-	for _, expected := range []string{"Work Planning", oauth2_provider.MCPWorkWriteScope, "Active", "Authorized on", "Credentials last issued or rotated", "Not yet issued", "Client-provided, not verified", "PKCE", "loopback", "Revoke"} {
+	for _, expected := range []string{"Read access (always included)", "work:plan: create, edit, close, and reopen issues", "read:repository work:plan", "Active", "Authorized on", "Credentials last issued or rotated", "Not yet issued", "Client-provided, not verified", "PKCE", "loopback", "Revoke"} {
 		assert.Contains(t, rowText, expected)
 	}
 	for _, unexpected := range []string{"Last used", "Last use", "Client ID", "Grant ID", "Token ID", "Model"} {
@@ -276,8 +276,9 @@ func TestMCPGrantAuthorityInspection(t *testing.T) {
 
 	setting.MCP.WorkMutationEnabled = false
 	disabled := grantRow(settingsDocument())
-	assert.Contains(t, disabled.Text(), "Work Planning")
-	assert.Contains(t, disabled.Text(), "Grant retained; MCP profile currently disabled")
+	assert.Contains(t, disabled.Text(), "work:plan")
+	assert.Contains(t, disabled.Text(), "Active grant")
+	assert.Contains(t, disabled.Text(), "disabled on this server")
 	setting.MCP.WorkMutationEnabled = true
 
 	deletePath := fmt.Sprintf("/user/settings/applications/mcp/%d/delete", app.ID)

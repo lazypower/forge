@@ -22,19 +22,83 @@ import (
 // NewEndpoint returns Forge's stateless MCP endpoint.
 func NewEndpoint() http.Handler {
 	executor := newToolExecutor(setting.MCP.MaxInFlightRequests, setting.MCP.ExecutionTimeout)
-	pullTool := newPullRequestInspectionTool(executor, pull_service.InspectPullRequest, authenticatedUser)
-	workReader := newBoundWorkReadService(work_service.NewReadService())
-	workTools := newWorkInspectionTools(executor, workReader, authenticatedUser, setting.Work.MaxOutputBytes)
-	var mutationTools *workMutationTools
-	mutationEnabled := setting.MCP.WorkMutationEnabled && setting.MCP.Authentication == setting.MCPAuthenticationProfileOAuth
-	if mutationEnabled {
-		mutationTools = newWorkMutationTools(executor, newProductionWorkMutationService(), workReader, authenticatedUser, setting.Work.MaxOutputBytes)
-	}
-	server := newServerWithWorkMutations(pullTool, workTools, mutationTools, setting.MCP.WorkInspectionEnabled, mutationEnabled)
+	server := newToolServer(newEndpointTools(executor))
 	if setting.MCP.Authentication == setting.MCPAuthenticationProfileOAuth {
 		return newOAuthAuthenticatedEndpoint(server, setting.MCP.MaxRequestBodyBytes, newOAuthVerifier())
 	}
 	return newAuthenticatedEndpoint(server, setting.MCP.MaxRequestBodyBytes, newPATVerifier())
+}
+
+// serverTools is the instance's tool set; a nil entry is not registered.
+type serverTools struct {
+	pullInspection  *pullRequestInspectionTool
+	workInspection  *workInspectionTools
+	workMutation    *workMutationTools
+	issueReads      *issueCollaborationReadTools
+	issueLabel      *issueMutationTools
+	issueComment    *issueMutationTools
+	actionsRunRerun *actionsRunRerunTool
+}
+
+// newEndpointTools selects tools by operator settings only. Discovery stays
+// permission-neutral (ADR 0004): a caller's grant never changes the list, and
+// mutation tools require OAuth because PAT credentials cannot carry a capability.
+func newEndpointTools(executor *toolExecutor) serverTools {
+	oauth := setting.MCP.Authentication == setting.MCPAuthenticationProfileOAuth
+	workReader := newBoundWorkReadService(work_service.NewReadService())
+	tools := serverTools{pullInspection: newPullRequestInspectionTool(executor, pull_service.InspectPullRequest, authenticatedUser)}
+	if setting.MCP.WorkInspectionEnabled {
+		tools.workInspection = newWorkInspectionTools(executor, workReader, authenticatedUser, setting.Work.MaxOutputBytes)
+	}
+	if oauth && oauth2_provider.MCPCapabilityWorkPlan.Enabled() {
+		tools.workMutation = newWorkMutationTools(executor, newProductionWorkMutationService(), workReader, authenticatedUser, setting.Work.MaxOutputBytes)
+	}
+	if setting.MCP.IssueCollaborationEnabled {
+		tools.issueReads = newIssueCollaborationReadTools(executor, nativeIssueCollaborationReader{}, authenticatedUser, setting.Work.MaxOutputBytes)
+	}
+	labelEnabled, commentEnabled := oauth2_provider.MCPCapabilityIssueLabel.Enabled(), oauth2_provider.MCPCapabilityIssueComment.Enabled()
+	if oauth && (labelEnabled || commentEnabled) {
+		issueMutations := newIssueMutationTools(executor, newProductionIssueMutationService(), authenticatedUser, setting.Work.MaxOutputBytes)
+		if labelEnabled {
+			tools.issueLabel = issueMutations
+		}
+		if commentEnabled {
+			tools.issueComment = issueMutations
+		}
+	}
+	if oauth && oauth2_provider.MCPCapabilityActionsRerun.Enabled() {
+		tools.actionsRunRerun = newActionsRunRerunTool(executor, nativeActionsRunService{}, authenticatedUser)
+	}
+	return tools
+}
+
+func newToolServer(tools serverTools) *mcpsdk.Server {
+	server := mcpsdk.NewServer(&mcpsdk.Implementation{
+		Name:    "forge",
+		Version: setting.AppVer,
+	}, &mcpsdk.ServerOptions{
+		Capabilities: &mcpsdk.ServerCapabilities{},
+	})
+	registerPullRequestInspectionTool(server, tools.pullInspection)
+	if tools.workInspection != nil {
+		registerWorkInspectionTools(server, tools.workInspection)
+	}
+	if tools.workMutation != nil {
+		registerWorkMutationTools(server, tools.workMutation)
+	}
+	if tools.issueReads != nil {
+		registerIssueCollaborationReadTools(server, tools.issueReads)
+	}
+	if tools.issueLabel != nil {
+		registerIssueLabelTool(server, tools.issueLabel)
+	}
+	if tools.issueComment != nil {
+		registerIssueCommentTool(server, tools.issueComment)
+	}
+	if tools.actionsRunRerun != nil {
+		registerActionsRunRerunTool(server, tools.actionsRunRerun)
+	}
+	return server
 }
 
 func newAuthenticatedEndpoint(server *mcpsdk.Server, maxRequestBodyBytes int64, verifier mcpauth.TokenVerifier) http.Handler {
@@ -64,23 +128,6 @@ func ProtectedResourceMetadata() http.Handler {
 		BearerMethodsSupported: []string{"header"},
 		ResourceName:           "Forge MCP",
 	})
-}
-
-func newServerWithWorkMutations(pullTool *pullRequestInspectionTool, workTools *workInspectionTools, mutationTools *workMutationTools, workInspectionEnabled, workMutationEnabled bool) *mcpsdk.Server {
-	server := mcpsdk.NewServer(&mcpsdk.Implementation{
-		Name:    "forge",
-		Version: setting.AppVer,
-	}, &mcpsdk.ServerOptions{
-		Capabilities: &mcpsdk.ServerCapabilities{},
-	})
-	registerPullRequestInspectionTool(server, pullTool)
-	if workInspectionEnabled {
-		registerWorkInspectionTools(server, workTools)
-	}
-	if workMutationEnabled {
-		registerWorkMutationTools(server, mutationTools)
-	}
-	return server
 }
 
 func newStreamableEndpoint(server *mcpsdk.Server, maxRequestBodyBytes int64) http.Handler {

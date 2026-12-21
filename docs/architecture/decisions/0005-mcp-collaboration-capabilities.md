@@ -105,7 +105,10 @@ Each capability is independently default-off:
 | `ACTIONS_RERUN_ENABLED` | `actions:rerun` and `actions_run.rerun` |
 
 A disabled capability is neither advertised in Protected Resource Metadata nor
-grantable. Tool discovery stays instance-scoped and permission-neutral, as in
+grantable. An established grant that names a later-disabled capability stays
+valid but exercises only its enabled members, so disabling one capability never
+removes a client's read access or its other capabilities. Re-enabling restores
+what the principal already consented to. Tool discovery stays instance-scoped and permission-neutral, as in
 ADR 0004: tools are listed by operator enablement, never by the caller's grant.
 
 ### Tools

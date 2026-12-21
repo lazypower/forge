@@ -46,7 +46,6 @@ type verifiedOAuthCredential struct {
 	Application    *auth_model.OAuth2Application
 	Grant          *auth_model.OAuth2Grant
 	CredentialID   string
-	Profile        auth_model.MCPProfile
 	CanonicalScope string
 	Scopes         []string
 }
@@ -70,8 +69,8 @@ func newOAuthVerifier() mcpauth.TokenVerifier {
 		if err != nil {
 			return nil, errInvalidBearerToken
 		}
-		profile, err := oauth2_provider.MCPProfileForAccessToken(app, verified.Grant)
-		if err != nil || verified.OAuthScope != profile.CanonicalScope {
+		grantScope, err := oauth2_provider.MCPGrantScopeForAccessToken(app, verified.Grant)
+		if err != nil || verified.OAuthScope != grantScope.Canonical {
 			return nil, errInvalidBearerToken
 		}
 		credential := &verifiedOAuthCredential{
@@ -79,12 +78,11 @@ func newOAuthVerifier() mcpauth.TokenVerifier {
 			Application:    app,
 			Grant:          verified.Grant,
 			CredentialID:   verified.CredentialID,
-			Profile:        profile.Name,
-			CanonicalScope: profile.CanonicalScope,
-			Scopes:         append([]string(nil), profile.Scopes...),
+			CanonicalScope: grantScope.Canonical,
+			Scopes:         grantScope.EnabledMembers(),
 		}
 		return &mcpauth.TokenInfo{
-			Scopes:     append([]string(nil), profile.Scopes...),
+			Scopes:     grantScope.EnabledMembers(),
 			Expiration: verified.ExpiresAt,
 			UserID:     strconv.FormatInt(verified.Principal.ID, 10),
 			Extra: map[string]any{

@@ -31,14 +31,6 @@ import (
 // Authorization codes should expire within 10 minutes per https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2
 const oauth2AuthorizationCodeValidity = 10 * time.Minute
 
-// MCPProfile identifies an exact server-defined MCP consent profile.
-type MCPProfile string
-
-const (
-	MCPProfileRead         MCPProfile = "read"
-	MCPProfileWorkPlanning MCPProfile = "work-planning"
-)
-
 var (
 	ErrOAuth2AuthorizationCodeInvalidated = errors.New("oauth2 authorization code already invalidated")
 	ErrOAuth2GrantStaleCounter            = errors.New("oauth2 grant state changed during token refresh")

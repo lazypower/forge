@@ -16,7 +16,6 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	mcpwork_service "gitea.dev/services/mcpwork"
-	"gitea.dev/services/oauth2_provider"
 	pull_service "gitea.dev/services/pull"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -150,7 +149,7 @@ func TestOfficialSDKReopenKeepsDeliveryProjection(t *testing.T) {
 	assert.Equal(t, "pull/12", deliveries[0].(map[string]any)["ref"])
 }
 
-func TestWorkMutationRequiresExactWriteProfileBeforeCallingService(t *testing.T) {
+func TestWorkMutationRequiresWorkPlanCapabilityBeforeCallingService(t *testing.T) {
 	called := false
 	mutations := fakeWorkMutationService{
 		begin: func(context.Context, *user_model.User, workMutationAuthority, workPlanBeginRequest) (*workMutationExecution, error) {
@@ -167,8 +166,8 @@ func TestWorkMutationRequiresExactWriteProfileBeforeCallingService(t *testing.T)
 	tools := newWorkMutationTools(newToolExecutor(1, time.Second), mutations, inertWorkReader(), testPrincipal, 1<<20)
 	tools.credential = func(context.Context) (*verifiedOAuthCredential, error) {
 		credential := testWriteCredential()
-		credential.Profile = auth_model.MCPProfileRead
-		credential.CanonicalScope = oauth2_provider.MCPReadScope
+		credential.CanonicalScope = "read:repository issue:label issue:comment"
+		credential.Scopes = []string{"read:repository", "issue:label", "issue:comment"}
 		return credential, nil
 	}
 	_, output, err := tools.beginPlan(t.Context(), testAttributedRequest(), workPlanBeginRequest{})
@@ -453,9 +452,9 @@ func testWriteCredential() *verifiedOAuthCredential {
 	return &verifiedOAuthCredential{
 		Principal:   &user_model.User{ID: 1, IsActive: true},
 		Application: &auth_model.OAuth2Application{ID: 8, Name: "Registered Client", MCPInstallationLabel: "Registered Installation"}, Grant: &auth_model.OAuth2Grant{ID: 9},
-		CredentialID: "22222222-2222-4222-8222-222222222222",
-		Profile:      auth_model.MCPProfileWorkPlanning, CanonicalScope: oauth2_provider.MCPWorkWriteScope,
-		Scopes: []string{"read:repository", "write:issue", "write:repository"},
+		CredentialID:   "22222222-2222-4222-8222-222222222222",
+		CanonicalScope: "read:repository work:plan",
+		Scopes:         []string{"read:repository", "work:plan"},
 	}
 }
 

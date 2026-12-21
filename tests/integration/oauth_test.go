@@ -146,7 +146,7 @@ func testMCPResourceProfile(t *testing.T) {
 	defer test.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth)()
 	defer test.MockVariableValue(&setting.OAuth2.InvalidateRefreshTokens, false)()
 	require.NoError(t, auth_model.Init(t.Context()))
-	app, grant := newFinalizedMCPRegistration(t, 2, oauth2_provider.MCPReadScope, "http://127.0.0.1:49152")
+	app, grant := newFinalizedMCPRegistration(t, 2, "read:repository", "http://127.0.0.1:49152")
 	require.False(t, app.ConfidentialClient)
 	assert.Equal(t, []string{"http://127.0.0.1:49152"}, app.RedirectURIs)
 

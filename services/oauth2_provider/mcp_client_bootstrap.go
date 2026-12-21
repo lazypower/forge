@@ -112,8 +112,8 @@ func validateMCPClientRegistrationRequest(request *MCPClientRegistrationRequest)
 		return "", ErrInvalidMCPClientMetadata
 	}
 	if request.Scope != "" {
-		profile, err := MCPProfileForScope(request.Scope)
-		if err != nil || (profile.Name == auth_model.MCPProfileWorkPlanning && !setting.MCP.WorkMutationEnabled) {
+		grantScope, err := ParseMCPGrantScope(request.Scope)
+		if err != nil || !grantScope.Enabled() {
 			return "", ErrInvalidMCPClientMetadata
 		}
 	}

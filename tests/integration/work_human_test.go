@@ -84,10 +84,10 @@ func TestHumanWorkViewsUsePermissionFilteredProjection(t *testing.T) {
 		ExpandedInput:     []byte(`{"idempotencyKey":"human-work-view-receipt-000000000001","marker":"human-view"}`),
 		ClientAttribution: mcpwork_service.ClientAttribution{Harness: "<script>Harness</script>", HarnessVersion: "<b>1.0</b>", Model: "<img src=x onerror=alert(1)>", Source: "client-reported"},
 		Authority: mcpwork_service.Authority{
-			Profile: "work-planning", RegisteredClientLabel: "<script>Client</script>", RegisteredInstallationLabel: "<img src=x onerror=alert(2)>",
+			RegisteredClientLabel: "<script>Client</script>", RegisteredInstallationLabel: "<img src=x onerror=alert(2)>",
 			PrincipalID: principal.ID, OAuthApplicationID: 701, OAuthGrantID: 702,
 			CredentialJTI: "77777777-7777-4777-8777-777777777777",
-			Audience:      "https://forge.example/mcp", Scope: "read:repository write:issue write:repository",
+			Audience:      "https://forge.example/mcp", Scope: "read:repository work:plan",
 		},
 	}, func(context.Context, mcpwork_service.Operation) (mcpwork_service.Completion, error) {
 		return mcpwork_service.Completion{
@@ -109,10 +109,10 @@ func TestHumanWorkViewsUsePermissionFilteredProjection(t *testing.T) {
 		ExpandedInput:     []byte(`{"idempotencyKey":"human-work-view-receipt-000000000002","marker":"unavailable-runtime"}`),
 		ClientAttribution: mcpwork_service.ClientAttribution{Source: "unavailable"},
 		Authority: mcpwork_service.Authority{
-			Profile: "work-planning", RegisteredClientLabel: "Registered Harness", RegisteredInstallationLabel: "Registered installation",
+			RegisteredClientLabel: "Registered Harness", RegisteredInstallationLabel: "Registered installation",
 			PrincipalID: principal.ID, OAuthApplicationID: 703, OAuthGrantID: 704,
 			CredentialJTI: "88888888-8888-4888-8888-888888888888",
-			Audience:      "https://forge.example/mcp", Scope: "read:repository write:issue write:repository",
+			Audience:      "https://forge.example/mcp", Scope: "read:repository work:plan",
 		},
 	}, func(context.Context, mcpwork_service.Operation) (mcpwork_service.Completion, error) {
 		return mcpwork_service.Completion{

@@ -4,6 +4,7 @@
 package oauth2_provider
 
 import (
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -61,66 +62,89 @@ func TestValidateMCPAuthorizationRequest(t *testing.T) {
 			if test.mutate != nil {
 				test.mutate(&candidate)
 			}
-			assert.ErrorIs(t, ValidateMCPAuthorizationRequest(&candidate, test.resource, test.scope, test.method, test.challenge, test.redirect), ErrInvalidMCPProfileRequest)
+			assert.ErrorIs(t, ValidateMCPAuthorizationRequest(&candidate, test.resource, test.scope, test.method, test.challenge, test.redirect), ErrInvalidMCPGrantRequest)
 		})
 	}
 
 	setting.MCP.Authentication = setting.MCPAuthenticationProfilePAT
-	assert.ErrorIs(t, ValidateMCPAuthorizationRequest(app, resource, "read:repository", "S256", "challenge", "http://127.0.0.1:49152"), ErrInvalidMCPProfileRequest)
+	assert.ErrorIs(t, ValidateMCPAuthorizationRequest(app, resource, "read:repository", "S256", "challenge", "http://127.0.0.1:49152"), ErrInvalidMCPGrantRequest)
 }
 
-func TestCanonicalMCPWorkWriteScope(t *testing.T) {
-	defer test_module.MockVariableValue(&setting.AppURL, "https://forge.example/")()
-	defer test_module.MockVariableValue(&setting.MCP.Enabled, true)()
-	defer test_module.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth)()
-	defer test_module.MockVariableValue(&setting.MCP.WorkMutationEnabled, true)()
-	app := testMCPApplication()
+func mockMCPOAuth(t *testing.T) {
+	t.Helper()
+	t.Cleanup(test_module.MockVariableValue(&setting.AppURL, "https://forge.example/"))
+	t.Cleanup(test_module.MockVariableValue(&setting.OAuth2.JWTClaimIssuer, "https://forge.example"))
+	t.Cleanup(test_module.MockVariableValue(&setting.MCP.Enabled, true))
+	t.Cleanup(test_module.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth))
+	t.Cleanup(test_module.MockVariableValue(&setting.MCP.WorkMutationEnabled, true))
+	t.Cleanup(test_module.MockVariableValue(&setting.MCP.IssueCollaborationEnabled, true))
+	t.Cleanup(test_module.MockVariableValue(&setting.MCP.ActionsRerunEnabled, true))
+}
 
-	for _, scope := range []string{
-		"read:repository write:issue write:repository",
-		"read:repository write:repository write:issue",
-		"write:issue read:repository write:repository",
-		"write:issue write:repository read:repository",
-		"write:repository read:repository write:issue",
-		"write:repository write:issue read:repository",
+func TestParseMCPGrantScopeCanonicalizesSubsets(t *testing.T) {
+	for scope, want := range map[string]MCPGrantScope{
+		"read:repository": {Canonical: "read:repository"},
+		"work:plan read:repository": {
+			Canonical: "read:repository work:plan", Capabilities: []MCPCapability{MCPCapabilityWorkPlan},
+		},
+		"issue:comment read:repository issue:label": {
+			Canonical:    "read:repository issue:label issue:comment",
+			Capabilities: []MCPCapability{MCPCapabilityIssueLabel, MCPCapabilityIssueComment},
+		},
+		"actions:rerun issue:comment issue:label work:plan read:repository": {
+			Canonical:    "read:repository work:plan issue:label issue:comment actions:rerun",
+			Capabilities: MCPCapabilities,
+		},
 	} {
 		t.Run(scope, func(t *testing.T) {
-			canonical, err := CanonicalMCPAuthorizationScope(app, scope)
+			got, err := ParseMCPGrantScope(scope)
 			require.NoError(t, err)
-			assert.Equal(t, MCPWorkWriteScope, canonical)
-			require.NoError(t, ValidateMCPAuthorizationRequest(app, setting.MCPResource(), scope, "S256", "challenge", "http://127.0.0.1:49152"))
+			assert.Equal(t, want, got)
+			assert.Equal(t, strings.Split(want.Canonical, " "), got.Members())
 		})
 	}
 
 	for _, scope := range []string{
 		"",
+		"work:plan",
+		"read:repository write:issue write:repository",
 		"read:repository write:issue",
-		"read:repository write:repository",
-		"write:issue write:repository",
-		"read:repository read:repository write:issue write:repository",
-		"read:repository write:issue write:user",
-		"read:repository write:issue write:repository read:user",
-		"read:repository,write:issue,write:repository",
-		" read:repository write:issue write:repository",
-		"read:repository write:issue write:repository ",
-		"read:repository  write:issue write:repository",
-		"read:repository\twrite:issue\twrite:repository",
+		"read:repository read:repository",
+		"read:repository work:plan work:plan",
+		"read:repository work:write",
+		"read:repository read:user",
+		"read:repository,work:plan",
+		" read:repository work:plan",
+		"read:repository work:plan ",
+		"read:repository  work:plan",
+		"read:repository\twork:plan",
 	} {
 		t.Run("reject "+scope, func(t *testing.T) {
-			_, err := CanonicalMCPAuthorizationScope(app, scope)
-			assert.ErrorIs(t, err, ErrInvalidMCPProfileRequest)
+			_, err := ParseMCPGrantScope(scope)
+			assert.ErrorIs(t, err, ErrInvalidMCPGrantRequest)
 		})
 	}
 }
 
-func TestValidateMCPWorkWriteExchangeAndRefresh(t *testing.T) {
-	defer test_module.MockVariableValue(&setting.AppURL, "https://forge.example/")()
-	defer test_module.MockVariableValue(&setting.OAuth2.JWTClaimIssuer, "https://forge.example")()
-	defer test_module.MockVariableValue(&setting.MCP.Enabled, true)()
-	defer test_module.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth)()
-	defer test_module.MockVariableValue(&setting.MCP.WorkMutationEnabled, true)()
+func TestCanonicalMCPAuthorizationScope(t *testing.T) {
+	mockMCPOAuth(t)
 	app := testMCPApplication()
-	grant := &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 42, Scope: MCPWorkWriteScope}
+
+	canonical, err := CanonicalMCPAuthorizationScope(app, "issue:label actions:rerun read:repository")
+	require.NoError(t, err)
+	assert.Equal(t, "read:repository issue:label actions:rerun", canonical)
+	require.NoError(t, ValidateMCPAuthorizationRequest(app, setting.MCPResource(), canonical, "S256", "challenge", "http://127.0.0.1:49152"))
+
+	for _, scope := range []string{"", "issue:label", "read:repository write:issue write:repository", "read:repository issue:label issue:label"} {
+		_, err := CanonicalMCPAuthorizationScope(app, scope)
+		assert.ErrorIs(t, err, ErrInvalidMCPGrantRequest, scope)
+	}
+}
+
+func TestValidateMCPCapabilityExchangeAndRefresh(t *testing.T) {
+	mockMCPOAuth(t)
+	app := testMCPApplication()
+	grant := &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 42, Scope: "read:repository work:plan issue:comment"}
 	resource := setting.MCPResource()
 	token := &Token{Kind: KindRefreshToken, Counter: 2, RegisteredClaims: jwt.RegisteredClaims{
 		Issuer: TokenIssuer(), Subject: "42", Audience: jwt.ClaimStrings{resource},
@@ -130,61 +154,89 @@ func TestValidateMCPWorkWriteExchangeAndRefresh(t *testing.T) {
 	got, err := ValidateMCPRefresh(app, grant, token, resource)
 	require.NoError(t, err)
 	assert.Equal(t, resource, got)
+	grantScope, err := MCPGrantScopeForAccessToken(app, grant)
+	require.NoError(t, err)
+	assert.Equal(t, []MCPCapability{MCPCapabilityWorkPlan, MCPCapabilityIssueComment}, grantScope.Capabilities)
 
 	readApp := testMCPApplication()
 	readApp.ID = app.ID + 1
-	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(readApp, grant, resource, resource), ErrInvalidMCPProfileRequest)
+	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(readApp, grant, resource, resource), ErrInvalidMCPGrantRequest)
 	_, err = ValidateMCPRefresh(readApp, grant, token, resource)
-	assert.ErrorIs(t, err, ErrInvalidMCPProfileRequest)
+	assert.ErrorIs(t, err, ErrInvalidMCPGrantRequest)
 
 	for _, scope := range []string{
-		"read:repository write:issue",
-		"read:repository write:issue write:issue write:repository",
-		"read:repository write:issue write:user",
-		"read:repository write:issue write:repository read:user",
+		"read:repository write:issue write:repository", // the retired Work Planning profile has no alias
+		"work:plan issue:comment",
+		"read:repository work:plan work:plan",
+		"read:repository work:plan read:user",
 	} {
 		grant.Scope = scope
-		assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, resource), ErrInvalidMCPProfileRequest)
+		assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, resource), ErrInvalidMCPGrantRequest, scope)
 		_, err = ValidateMCPRefresh(app, grant, token, resource)
-		assert.ErrorIs(t, err, ErrInvalidMCPProfileRequest)
+		assert.ErrorIs(t, err, ErrInvalidMCPGrantRequest, scope)
+		_, err = MCPGrantScopeForAccessToken(app, grant)
+		assert.ErrorIs(t, err, ErrInvalidMCPGrantRequest, scope)
 	}
 }
 
-func TestMCPWorkWriteProfileRequiresMutationEnablement(t *testing.T) {
-	defer test_module.MockVariableValue(&setting.AppURL, "https://forge.example/")()
-	defer test_module.MockVariableValue(&setting.MCP.Enabled, true)()
-	defer test_module.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth)()
-	defer test_module.MockVariableValue(&setting.MCP.WorkMutationEnabled, false)()
+func TestMCPCapabilityRequiresEnablement(t *testing.T) {
+	mockMCPOAuth(t)
 	app := testMCPApplication()
-	grant := &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 42, Scope: MCPWorkWriteScope}
 	resource := setting.MCPResource()
 	token := &Token{Kind: KindRefreshToken, Counter: 1, RegisteredClaims: jwt.RegisteredClaims{
 		Issuer: TokenIssuer(), Subject: "42", Audience: jwt.ClaimStrings{resource},
 	}}
 
-	_, err := CanonicalMCPAuthorizationScope(app, MCPWorkWriteScope)
-	assert.ErrorIs(t, err, ErrInvalidMCPProfileRequest)
-	assert.ErrorIs(t, ValidateMCPAuthorizationRequest(app, resource, MCPWorkWriteScope, "S256", "challenge", "http://127.0.0.1:49152"), ErrInvalidMCPProfileRequest)
-	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, resource), ErrInvalidMCPProfileRequest)
-	_, err = ValidateMCPRefresh(app, grant, token, resource)
-	assert.ErrorIs(t, err, ErrInvalidMCPProfileRequest)
-	_, err = MCPProfileForAccessToken(app, grant)
-	assert.ErrorIs(t, err, ErrInvalidMCPProfileRequest)
-	assert.Equal(t, []string{MCPReadScope}, MCPScopesSupported())
-	profile, err := MCPProfileForScope(grant.Scope)
-	require.NoError(t, err)
-	assert.Equal(t, auth_model.MCPProfileWorkPlanning, profile.Name)
-	assert.Equal(t, MCPWorkWriteScope, profile.CanonicalScope)
+	for _, test := range []struct {
+		flag  *bool
+		scope string
+	}{
+		{flag: &setting.MCP.WorkMutationEnabled, scope: "read:repository work:plan"},
+		{flag: &setting.MCP.IssueCollaborationEnabled, scope: "read:repository issue:label"},
+		{flag: &setting.MCP.IssueCollaborationEnabled, scope: "read:repository issue:comment"},
+		{flag: &setting.MCP.ActionsRerunEnabled, scope: "read:repository actions:rerun"},
+	} {
+		t.Run(test.scope, func(t *testing.T) {
+			defer test_module.MockVariableValue(test.flag, false)()
+			grant := &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 42, Scope: test.scope}
+			_, err := CanonicalMCPAuthorizationScope(app, test.scope)
+			assert.ErrorIs(t, err, ErrInvalidMCPGrantRequest)
+			assert.ErrorIs(t, ValidateMCPAuthorizationRequest(app, resource, test.scope, "S256", "challenge", "http://127.0.0.1:49152"), ErrInvalidMCPGrantRequest)
+			// An established grant narrows to its enabled members instead of losing read access.
+			assert.NoError(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, resource))
+			_, err = ValidateMCPRefresh(app, grant, token, resource)
+			assert.NoError(t, err)
+			established, err := MCPGrantScopeForAccessToken(app, grant)
+			require.NoError(t, err)
+			assert.Equal(t, test.scope, established.Canonical)
+			assert.Equal(t, []string{"read:repository"}, established.EnabledMembers())
+			assert.NotContains(t, MCPScopesSupported(), strings.Fields(test.scope)[1])
+
+			grantScope, err := ParseMCPGrantScope(test.scope) // consent facts survive disablement
+			require.NoError(t, err)
+			assert.False(t, grantScope.Enabled())
+		})
+	}
 }
 
-func TestMCPProfileRejectsResourceForOtherClients(t *testing.T) {
+func TestMCPScopesSupported(t *testing.T) {
+	mockMCPOAuth(t)
+	assert.Equal(t, []string{"read:repository", "work:plan", "issue:label", "issue:comment", "actions:rerun"}, MCPScopesSupported())
+	setting.MCP.WorkMutationEnabled = false
+	setting.MCP.ActionsRerunEnabled = false
+	assert.Equal(t, []string{"read:repository", "issue:label", "issue:comment"}, MCPScopesSupported())
+	setting.MCP.IssueCollaborationEnabled = false
+	assert.Equal(t, []string{"read:repository"}, MCPScopesSupported())
+}
+
+func TestMCPGrantRejectsResourceForOtherClients(t *testing.T) {
 	defer test_module.MockVariableValue(&setting.AppURL, "https://forge.example/")()
 	defer test_module.MockVariableValue(&setting.MCP.Enabled, true)()
 	defer test_module.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth)()
 	defer test_module.MockVariableValue(&setting.MCP.WorkMutationEnabled, false)()
 	app := &auth_model.OAuth2Application{ClientID: "other"}
 	require.NoError(t, ValidateMCPAuthorizationRequest(app, "", "", "", "", "https://client.example/callback"))
-	assert.ErrorIs(t, ValidateMCPAuthorizationRequest(app, setting.MCPResource(), "read:repository", "S256", "challenge", "https://client.example/callback"), ErrInvalidMCPProfileRequest)
+	assert.ErrorIs(t, ValidateMCPAuthorizationRequest(app, setting.MCPResource(), "read:repository", "S256", "challenge", "https://client.example/callback"), ErrInvalidMCPGrantRequest)
 }
 
 func TestValidateMCPAuthorizationCodeExchange(t *testing.T) {
@@ -195,10 +247,10 @@ func TestValidateMCPAuthorizationCodeExchange(t *testing.T) {
 	grant := &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 42, Scope: "read:repository"}
 	resource := setting.MCPResource()
 	require.NoError(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, resource))
-	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, "", resource), ErrInvalidMCPProfileRequest)
-	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, ""), ErrInvalidMCPProfileRequest)
+	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, "", resource), ErrInvalidMCPGrantRequest)
+	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, ""), ErrInvalidMCPGrantRequest)
 	grant.Scope = ""
-	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, resource), ErrInvalidMCPProfileRequest)
+	assert.ErrorIs(t, ValidateMCPAuthorizationCodeExchange(app, grant, resource, resource), ErrInvalidMCPGrantRequest)
 }
 
 func TestValidateMCPRefresh(t *testing.T) {
@@ -207,7 +259,7 @@ func TestValidateMCPRefresh(t *testing.T) {
 	defer test_module.MockVariableValue(&setting.OAuth2.JWTClaimIssuer, "https://forge.example")()
 	defer test_module.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth)()
 	app := testMCPApplication()
-	grant := &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 42, Scope: MCPReadScope}
+	grant := &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 42, Scope: "read:repository"}
 	resource := setting.MCPResource()
 	token := &Token{
 		Kind:    KindRefreshToken,
@@ -226,9 +278,9 @@ func TestValidateMCPRefresh(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, resource, got)
 	_, err = ValidateMCPRefresh(app, grant, token, "https://forge.example/other")
-	assert.ErrorIs(t, err, ErrInvalidMCPProfileRequest)
+	assert.ErrorIs(t, err, ErrInvalidMCPGrantRequest)
 
 	token.Audience = nil
 	_, err = ValidateMCPRefresh(app, grant, token, "")
-	assert.ErrorIs(t, err, ErrInvalidMCPProfileRequest)
+	assert.ErrorIs(t, err, ErrInvalidMCPGrantRequest)
 }

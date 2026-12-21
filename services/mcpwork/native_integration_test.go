@@ -247,11 +247,11 @@ func nativeReceiptRequest(key, marker string) mcpwork_service.Request {
 		ExpandedInput:     fmt.Appendf(nil, `{"idempotencyKey":%q,"marker":%q}`, key, marker),
 		ClientAttribution: mcpwork_service.ClientAttribution{Harness: "Example Harness", HarnessVersion: "1.0", Model: "Example Model", Source: "client-reported"},
 		Authority: mcpwork_service.Authority{
-			Profile: "work-planning", RegisteredClientLabel: "Example Client", RegisteredInstallationLabel: "Example Installation",
+			RegisteredClientLabel: "Example Client", RegisteredInstallationLabel: "Example Installation",
 			PrincipalID: 901, OAuthApplicationID: 902, OAuthGrantID: 903,
 			CredentialJTI: "99999999-9999-4999-8999-999999999999",
 			Audience:      "https://forge.example/mcp",
-			Scope:         "read:repository write:issue write:repository",
+			Scope:         "read:repository work:plan",
 		},
 	}
 }
@@ -280,7 +280,6 @@ func assertNativeTombstone(t *testing.T, receipt *mcpwork_model.Receipt) {
 	assert.Empty(t, strings.TrimRight(receipt.CredentialID, " "))
 	assert.Empty(t, receipt.Scope)
 	assert.Empty(t, receipt.AttributionSource)
-	assert.Empty(t, receipt.Profile)
 	assert.Empty(t, receipt.RegisteredClientLabel)
 	assert.Empty(t, receipt.RegisteredInstallationLabel)
 	assert.Empty(t, receipt.Harness)
