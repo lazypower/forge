@@ -129,7 +129,7 @@ current native permission:
 | --- | --- | --- | --- |
 | `issue.label` | `issue:label` | Issue or pull request write | Durable receipt |
 | `issue.comment` | `issue:comment` | Existing comment authority; locked issues respected | Durable receipt |
-| `actions_run.rerun` | `actions:rerun` | Actions write | Natural |
+| `actions_run.rerun` | `actions:rerun` | Actions write | Finished-run precondition |
 
 `issue.label` and `issue.comment` reuse ADR 0004's receipt store, attribution,
 and post-commit effect sequencing. A retried call with the same idempotency key
@@ -138,8 +138,13 @@ links the Issue artifact and, for comments, the comment event, so provenance
 renders on the timeline as it does for work mutations.
 
 `actions_run.rerun` acts only on a finished run and returns `unchanged` for a
-run that is still queued or running. That makes repeated calls safe without a
-receipt. The re-run is recorded natively against the authenticated principal.
+run that is still queued or running, including when a concurrent call starts
+the same re-run first. A retry while the re-run is active is therefore a no-op.
+A retry that arrives after the re-run has itself finished starts another
+attempt; the cost is bounded CI time under Forge's per-run attempt cap, with no
+data effect, so the tool takes no receipt. Exact-once re-run would need a
+caller-supplied expected attempt, which waits on a run-inspection tool. The
+re-run is recorded natively against the authenticated principal.
 
 All tools invoke the same services as the web and REST interfaces, use the
 shared executor budget, bound their output, and return `unavailable` for both
@@ -223,6 +228,7 @@ An implementation conforms when:
 - Review submission, merge, and code mutation through MCP.
 - Comment editing and deletion.
 - Label creation and management.
-- Actions log retrieval and run cancellation through MCP.
+- Actions run inspection, log retrieval, and cancellation through MCP, and an
+  expected-attempt precondition for exact-once re-run.
 - Cross-repository search.
 - Per-principal rate limiting.

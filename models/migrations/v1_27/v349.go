@@ -30,7 +30,14 @@ func DropMCPWorkReceiptProfile(x db.EngineMigration) error {
 	}
 	sess := x.NewSession()
 	defer sess.Close()
+	if err := sess.Begin(); err != nil {
+		return err
+	}
+	// One transaction, so an interrupted SQLite table rebuild rolls back instead of leaving its temporary table.
 	if err := base.DropTableColumns(sess, "mcp_work_receipt", "profile"); err != nil {
+		return err
+	}
+	if err := sess.Commit(); err != nil {
 		return err
 	}
 	// DropTableColumns rebuilds the table on SQLite, which drops all existing indexes.

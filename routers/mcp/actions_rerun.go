@@ -112,8 +112,8 @@ func registerActionsRunRerunTool(server *mcpsdk.Server, tool *actionsRunRerunToo
 	mcpsdk.AddTool(server, declaredCollaborationToolContracts()[actionsRunRerunToolName], tool.call)
 }
 
-// call re-runs only finished runs, so a retry after success observes a running
-// run and returns unchanged without a receipt.
+// call re-runs only finished runs, so a retry while the re-run is active returns
+// unchanged; a retry after it finishes starts another bounded attempt (ADR 0005).
 func (tool *actionsRunRerunTool) call(ctx context.Context, request *mcpsdk.CallToolRequest, input actionsRunRerunInput) (*mcpsdk.CallToolResult, actionsRunRerunOutput, error) {
 	scope := defaultString(input.Scope, "failed")
 	if input.Run <= 0 || !validWorkRepository(input.Repository) || (scope != "failed" && scope != "all") {
@@ -149,8 +149,8 @@ func (tool *actionsRunRerunTool) call(ctx context.Context, request *mcpsdk.CallT
 		}
 	}
 	if err := tool.runs.Rerun(executionCtx, doer, target, jobs); err != nil {
-		if errors.Is(err, util.ErrInvalidArgument) {
-			// A concurrent re-run makes the run unfinished; report it like any other.
+		if errors.Is(err, util.ErrInvalidArgument) || errors.Is(err, util.ErrAlreadyExist) {
+			// A concurrent re-run makes the run unfinished or claims the attempt first; report it like any other.
 			if current, loadErr := tool.runs.Load(executionCtx, doer, input.Repository.Owner, input.Repository.Name, input.Run); loadErr == nil && !current.Run.Status.IsDone() {
 				return actionsRunRerunUnchanged(executionCtx, current, "run_not_finished")
 			}

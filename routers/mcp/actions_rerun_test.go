@@ -109,15 +109,20 @@ func TestActionsRunRerunSelectsJobsByScope(t *testing.T) {
 }
 
 func TestActionsRunRerunConcurrentRerunIsUnchanged(t *testing.T) {
-	runs := &fakeActionsRunService{
-		loads: []*actionsRunTarget{testRunTarget(actions_model.StatusFailure, true, actions_model.StatusFailure), testRunTarget(actions_model.StatusRunning, true)},
-		rerun: func([]*actions_model.ActionRunJob) error {
-			return util.NewInvalidArgumentErrorf("this workflow run is not done")
-		},
+	for name, nativeErr := range map[string]error{
+		"run no longer done": util.NewInvalidArgumentErrorf("this workflow run is not done"),
+		"attempt claimed":    util.NewAlreadyExistErrorf("attempt already exists"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			runs := &fakeActionsRunService{
+				loads: []*actionsRunTarget{testRunTarget(actions_model.StatusFailure, true, actions_model.StatusFailure), testRunTarget(actions_model.StatusRunning, true)},
+				rerun: func([]*actions_model.ActionRunJob) error { return nativeErr },
+			}
+			output := callRerun(t, runs, "")
+			assert.Equal(t, "unchanged", output.Status)
+			assert.Equal(t, "run_not_finished", output.Reason)
+		})
 	}
-	output := callRerun(t, runs, "")
-	assert.Equal(t, "unchanged", output.Status)
-	assert.Equal(t, "run_not_finished", output.Reason)
 }
 
 func TestActionsRunRerunPermissionAndDisclosure(t *testing.T) {

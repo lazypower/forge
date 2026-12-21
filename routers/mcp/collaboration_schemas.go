@@ -164,7 +164,7 @@ func declaredCollaborationToolContracts() map[string]*mcpsdk.Tool {
 			Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: &closedWorld},
 		},
 		actionsRunRerunToolName: {
-			Name: actionsRunRerunToolName, Description: "Re-run a finished Actions workflow run. A run that has not finished is left unchanged.",
+			Name: actionsRunRerunToolName, Description: "Re-run a finished Actions workflow run. A run that has not finished is left unchanged, so retrying while the re-run is active is a no-op; retrying after it finishes starts another attempt.",
 			InputSchema: mustWorkSchema(actionsRunRerunInputSchema), OutputSchema: mustWorkSchema(actionsRunRerunOutputSchema),
 			Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: &closedWorld},
 		},
