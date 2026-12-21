@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,6 +49,11 @@ type verifiedOAuthCredential struct {
 	Profile        auth_model.MCPProfile
 	CanonicalScope string
 	Scopes         []string
+}
+
+// Grants reports whether the credential's exact scope set includes capability.
+func (c *verifiedOAuthCredential) Grants(capability oauth2_provider.MCPCapability) bool {
+	return c != nil && slices.Contains(c.Scopes, string(capability))
 }
 
 func newPATVerifier() mcpauth.TokenVerifier {

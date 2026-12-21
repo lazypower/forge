@@ -51,6 +51,8 @@ var MCP = struct {
 	Enabled                            bool
 	WorkInspectionEnabled              bool `ini:"WORK_INSPECTION_ENABLED"`
 	WorkMutationEnabled                bool `ini:"WORK_MUTATION_ENABLED"`
+	IssueCollaborationEnabled          bool `ini:"ISSUE_COLLABORATION_ENABLED"`
+	ActionsRerunEnabled                bool `ini:"ACTIONS_RERUN_ENABLED"`
 	ClientBootstrapEnabled             bool `ini:"CLIENT_BOOTSTRAP_ENABLED"`
 	Authentication                     MCPAuthenticationProfile
 	MaxRequestBodyBytes                int64         `ini:"MAX_REQUEST_BODY_BYTES"`
@@ -70,6 +72,8 @@ var MCP = struct {
 	Enabled:                            false,
 	WorkInspectionEnabled:              false,
 	WorkMutationEnabled:                false,
+	IssueCollaborationEnabled:          false,
+	ActionsRerunEnabled:                false,
 	Authentication:                     MCPAuthenticationProfileOAuth,
 	MaxRequestBodyBytes:                defaultMCPMaxRequestBodyBytes,
 	MaxInFlightRequests:                defaultMCPMaxInFlightRequests,
