@@ -9,6 +9,9 @@
   lineage, and client registration/onboarding clauses when ADR 0004 is accepted
   and its clean-slate cutover lands. Until then, this implemented decision
   remains the authority for the original read-only slice.
+- Planned partial supersession: [ADR 0005](0005-mcp-collaboration-capabilities.md)
+  will replace the rejection of MCP-specific OAuth scopes and the deferral of
+  comment mutations when ADR 0005 is accepted.
 
 ## Context
 
