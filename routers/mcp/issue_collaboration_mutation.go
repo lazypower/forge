@@ -322,6 +322,6 @@ func issueMutationProblem(code string, retryable bool) *workProblem {
 	return &workProblem{Code: code, Message: message, Retryable: retryable}
 }
 
-func issueMutationErrorResult(content, code string, retryable bool) (*mcpsdk.CallToolResult, issueMutationOutput, error) {
+func issueMutationErrorResult(content, code string, retryable bool) (*mcpsdk.CallToolResult, issueMutationOutput, error) { //nolint:unparam // matches the tool handler signature so handlers return it directly
 	return workToolResult(content, true), issueMutationOutput{SchemaVersion: "1", Status: "error", Problem: issueMutationProblem(code, retryable)}, nil
 }

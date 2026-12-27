@@ -6,6 +6,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -26,16 +27,16 @@ import (
 )
 
 type fakeIssueCollaborationReader struct {
-	search   func(context.Context, *user_model.User, issue_service.IssueSearchRequest) (*issue_service.IssueSearchPage, error)
-	comments func(context.Context, *user_model.User, issue_service.IssueCommentPageRequest) (*issue_service.IssueCommentPage, error)
+	search   func(context.Context, *user_model.User, issue_service.SearchRequest) (*issue_service.SearchPage, error)
+	comments func(context.Context, *user_model.User, issue_service.CommentPageRequest) (*issue_service.CommentPage, error)
 	labels   func(context.Context, *user_model.User, string, string) ([]*issues_model.Label, error)
 }
 
-func (fake fakeIssueCollaborationReader) SearchIssues(ctx context.Context, doer *user_model.User, request issue_service.IssueSearchRequest) (*issue_service.IssueSearchPage, error) {
+func (fake fakeIssueCollaborationReader) SearchIssues(ctx context.Context, doer *user_model.User, request issue_service.SearchRequest) (*issue_service.SearchPage, error) {
 	return fake.search(ctx, doer, request)
 }
 
-func (fake fakeIssueCollaborationReader) ListComments(ctx context.Context, doer *user_model.User, request issue_service.IssueCommentPageRequest) (*issue_service.IssueCommentPage, error) {
+func (fake fakeIssueCollaborationReader) ListComments(ctx context.Context, doer *user_model.User, request issue_service.CommentPageRequest) (*issue_service.CommentPage, error) {
 	return fake.comments(ctx, doer, request)
 }
 
@@ -123,10 +124,10 @@ func readTools(reader issueCollaborationReader, maxOutputBytes int64) serverTool
 }
 
 func TestIssueSearchToolProjectsAndPages(t *testing.T) {
-	var requests []issue_service.IssueSearchRequest
-	reader := fakeIssueCollaborationReader{search: func(_ context.Context, _ *user_model.User, request issue_service.IssueSearchRequest) (*issue_service.IssueSearchPage, error) {
+	var requests []issue_service.SearchRequest
+	reader := fakeIssueCollaborationReader{search: func(_ context.Context, _ *user_model.User, request issue_service.SearchRequest) (*issue_service.SearchPage, error) {
 		requests = append(requests, request)
-		return &issue_service.IssueSearchPage{Issues: issues_model.IssueList{testIssue(7, false), testIssue(8, true)}, HasMore: request.Page == 1}, nil
+		return &issue_service.SearchPage{Issues: issues_model.IssueList{testIssue(7, false), testIssue(8, true)}, HasMore: request.Page == 1}, nil
 	}}
 	session := connectToolServer(t, readTools(reader, 1<<20))
 	repository := map[string]any{"owner": "octo", "name": "forge"}
@@ -149,8 +150,8 @@ func TestIssueSearchToolProjectsAndPages(t *testing.T) {
 	_, output = callTool(t, session, issueSearchToolName, map[string]any{"repository": repository, "page": map[string]any{"cursor": cursor}})
 	assert.NotContains(t, output, "nextCursor")
 	require.Len(t, requests, 2)
-	assert.Equal(t, issue_service.IssueSearchRequest{
-		Owner: "octo", Repository: "forge", Keyword: "crash", State: issue_service.IssueStateOpen, Kind: issue_service.IssueKindAll,
+	assert.Equal(t, issue_service.SearchRequest{
+		Owner: "octo", Repository: "forge", Keyword: "crash", State: issue_service.StateOpen, Kind: issue_service.KindAll,
 		Labels: []string{"kind/bug"}, Page: 1, PageSize: 2,
 	}, requests[0])
 	assert.Equal(t, 2, requests[1].Page)
@@ -164,10 +165,10 @@ func TestIssueSearchToolProjectsAndPages(t *testing.T) {
 
 func TestIssueCollaborationReadsDoNotDiscloseUnavailableTargets(t *testing.T) {
 	reader := fakeIssueCollaborationReader{
-		search: func(context.Context, *user_model.User, issue_service.IssueSearchRequest) (*issue_service.IssueSearchPage, error) {
+		search: func(context.Context, *user_model.User, issue_service.SearchRequest) (*issue_service.SearchPage, error) {
 			return nil, issue_service.ErrCollaborationUnavailable
 		},
-		comments: func(context.Context, *user_model.User, issue_service.IssueCommentPageRequest) (*issue_service.IssueCommentPage, error) {
+		comments: func(context.Context, *user_model.User, issue_service.CommentPageRequest) (*issue_service.CommentPage, error) {
 			return nil, issue_service.ErrCollaborationUnavailable
 		},
 		labels: func(context.Context, *user_model.User, string, string) ([]*issues_model.Label, error) {
@@ -189,9 +190,9 @@ func TestIssueCollaborationReadsDoNotDiscloseUnavailableTargets(t *testing.T) {
 
 func TestIssueCommentListBoundsOutputAndResumesAfterLastComment(t *testing.T) {
 	var afterIDs []int64
-	reader := fakeIssueCollaborationReader{comments: func(_ context.Context, _ *user_model.User, request issue_service.IssueCommentPageRequest) (*issue_service.IssueCommentPage, error) {
+	reader := fakeIssueCollaborationReader{comments: func(_ context.Context, _ *user_model.User, request issue_service.CommentPageRequest) (*issue_service.CommentPage, error) {
 		afterIDs = append(afterIDs, request.AfterID)
-		return &issue_service.IssueCommentPage{Comments: issues_model.CommentList{
+		return &issue_service.CommentPage{Comments: issues_model.CommentList{
 			testComment(11, strings.Repeat("a", 600)), testComment(12, strings.Repeat("b", 600)), testComment(13, strings.Repeat("c", 600)),
 		}}, nil
 	}}
@@ -389,9 +390,7 @@ func TestIssueMutationToolsReportReceiptOutcomes(t *testing.T) {
 	base := map[string]any{"repository": map[string]any{"owner": "octo", "name": "forge"}, "number": 1, "idempotencyKey": "issue-mutation-key-0001"}
 	with := func(field string, value any) map[string]any {
 		arguments := map[string]any{field: value}
-		for key, value := range base {
-			arguments[key] = value
-		}
+		maps.Copy(arguments, base)
 		return arguments
 	}
 

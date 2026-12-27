@@ -23,44 +23,44 @@ import (
 // callers cannot distinguish existence from permission.
 var ErrCollaborationUnavailable = errors.New("collaboration target is unavailable")
 
-// IssueKind selects issues, pull requests, or both.
-type IssueKind string
+// Kind selects issues, pull requests, or both.
+type Kind string
 
 const (
-	IssueKindIssue       IssueKind = "issue"
-	IssueKindPullRequest IssueKind = "pull_request"
-	IssueKindAll         IssueKind = "all"
+	KindIssue       Kind = "issue"
+	KindPullRequest Kind = "pull_request"
+	KindAll         Kind = "all"
 )
 
-// IssueState selects open, closed, or all issues.
-type IssueState string
+// State selects open, closed, or all issues.
+type State string
 
 const (
-	IssueStateOpen   IssueState = "open"
-	IssueStateClosed IssueState = "closed"
-	IssueStateAll    IssueState = "all"
+	StateOpen   State = "open"
+	StateClosed State = "closed"
+	StateAll    State = "all"
 )
 
-// IssueSearchRequest is one bounded page of a single-repository search.
-type IssueSearchRequest struct {
+// SearchRequest is one bounded page of a single-repository search.
+type SearchRequest struct {
 	Owner      string
 	Repository string
 	Keyword    string
-	State      IssueState
-	Kind       IssueKind
+	State      State
+	Kind       Kind
 	Labels     []string
 	Page       int
 	PageSize   int
 }
 
-// IssueSearchPage holds issues with poster, labels, and repository loaded.
-type IssueSearchPage struct {
+// SearchPage holds issues with poster, labels, and repository loaded.
+type SearchPage struct {
 	Issues  issues_model.IssueList
 	HasMore bool
 }
 
-// IssueCommentPageRequest selects plain comments after one comment ID.
-type IssueCommentPageRequest struct {
+// CommentPageRequest selects plain comments after one comment ID.
+type CommentPageRequest struct {
 	Owner      string
 	Repository string
 	Number     int64
@@ -68,8 +68,8 @@ type IssueCommentPageRequest struct {
 	Limit      int
 }
 
-// IssueCommentPage holds plain comments in ID order with posters and issue loaded.
-type IssueCommentPage struct {
+// CommentPage holds plain comments in ID order with posters and issue loaded.
+type CommentPage struct {
 	Comments issues_model.CommentList
 	HasMore  bool
 }
@@ -96,7 +96,7 @@ func readableCollaborationRepository(ctx context.Context, doer *user_model.User,
 
 // SearchRepositoryIssues searches one repository through the issue indexer and
 // never returns a kind the doer cannot read.
-func SearchRepositoryIssues(ctx context.Context, doer *user_model.User, request IssueSearchRequest) (*IssueSearchPage, error) {
+func SearchRepositoryIssues(ctx context.Context, doer *user_model.User, request SearchRequest) (*SearchPage, error) {
 	repo, permission, err := readableCollaborationRepository(ctx, doer, request.Owner, request.Repository)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func SearchRepositoryIssues(ctx context.Context, doer *user_model.User, request 
 		}
 		labels, known := ResolveLabelNames(available, request.Labels)
 		if !known {
-			return &IssueSearchPage{Issues: issues_model.IssueList{}}, nil
+			return &SearchPage{Issues: issues_model.IssueList{}}, nil
 		}
 		for _, label := range labels {
 			labelIDs = append(labelIDs, label.ID)
@@ -121,9 +121,9 @@ func SearchRepositoryIssues(ctx context.Context, doer *user_model.User, request 
 	}
 	var isClosed optional.Option[bool]
 	switch request.State {
-	case IssueStateOpen:
+	case StateOpen:
 		isClosed = optional.Some(false)
-	case IssueStateClosed:
+	case StateClosed:
 		isClosed = optional.Some(true)
 	}
 	ids, total, err := issue_indexer.SearchIssues(ctx, &issue_indexer.SearchOptions{
@@ -156,17 +156,17 @@ func SearchRepositoryIssues(ctx context.Context, doer *user_model.User, request 
 	if err := visible.LoadLabels(ctx); err != nil {
 		return nil, err
 	}
-	return &IssueSearchPage{Issues: visible, HasMore: int64(request.Page*request.PageSize) < total}, nil
+	return &SearchPage{Issues: visible, HasMore: int64(request.Page*request.PageSize) < total}, nil
 }
 
-func readableIssueKind(permission access_model.Permission, kind IssueKind) (optional.Option[bool], bool) {
+func readableIssueKind(permission access_model.Permission, kind Kind) (optional.Option[bool], bool) {
 	canReadIssues, canReadPulls := permission.CanRead(unit.TypeIssues), permission.CanRead(unit.TypePullRequests)
 	switch kind {
-	case IssueKindIssue:
+	case KindIssue:
 		return optional.Some(false), canReadIssues
-	case IssueKindPullRequest:
+	case KindPullRequest:
 		return optional.Some(true), canReadPulls
-	case IssueKindAll:
+	case KindAll:
 		switch {
 		case canReadIssues && canReadPulls:
 			return optional.None[bool](), true
@@ -181,7 +181,7 @@ func readableIssueKind(permission access_model.Permission, kind IssueKind) (opti
 
 // ListPlainIssueComments returns plain comments only; timeline events and
 // review comments are excluded.
-func ListPlainIssueComments(ctx context.Context, doer *user_model.User, request IssueCommentPageRequest) (*IssueCommentPage, error) {
+func ListPlainIssueComments(ctx context.Context, doer *user_model.User, request CommentPageRequest) (*CommentPage, error) {
 	repo, permission, err := readableCollaborationRepository(ctx, doer, request.Owner, request.Repository)
 	if err != nil {
 		return nil, err
@@ -212,7 +212,7 @@ func ListPlainIssueComments(ctx context.Context, doer *user_model.User, request 
 	for _, comment := range comments {
 		comment.Issue = issue
 	}
-	return &IssueCommentPage{Comments: comments, HasMore: hasMore}, nil
+	return &CommentPage{Comments: comments, HasMore: hasMore}, nil
 }
 
 // ListRepositoryLabels returns the labels an issue in the repository may carry.

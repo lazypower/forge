@@ -180,7 +180,7 @@ func (tool *actionsRunRerunTool) mapError(parentCtx, executionCtx context.Contex
 	}
 }
 
-func actionsRunRerunUnchanged(ctx context.Context, target *actionsRunTarget, reason string) (*mcpsdk.CallToolResult, actionsRunRerunOutput, error) {
+func actionsRunRerunUnchanged(ctx context.Context, target *actionsRunTarget, reason string) (*mcpsdk.CallToolResult, actionsRunRerunOutput, error) { //nolint:unparam // matches the tool handler signature so handlers return it directly
 	return workToolResult(actionsRunRerunContent, false), actionsRunRerunOutput{
 		SchemaVersion: "1", Status: "unchanged", Reason: reason, Run: projectActionsRun(ctx, target.Run),
 	}, nil

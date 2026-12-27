@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,18 +34,18 @@ var errInvalidCollaborationInput = errors.New("invalid collaboration input")
 // issueCollaborationReader is the seam between the MCP read tools and native
 // issue services; it owns every permission decision.
 type issueCollaborationReader interface {
-	SearchIssues(context.Context, *user_model.User, issue_service.IssueSearchRequest) (*issue_service.IssueSearchPage, error)
-	ListComments(context.Context, *user_model.User, issue_service.IssueCommentPageRequest) (*issue_service.IssueCommentPage, error)
+	SearchIssues(context.Context, *user_model.User, issue_service.SearchRequest) (*issue_service.SearchPage, error)
+	ListComments(context.Context, *user_model.User, issue_service.CommentPageRequest) (*issue_service.CommentPage, error)
 	ListLabels(ctx context.Context, doer *user_model.User, owner, name string) ([]*issues_model.Label, error)
 }
 
 type nativeIssueCollaborationReader struct{}
 
-func (nativeIssueCollaborationReader) SearchIssues(ctx context.Context, doer *user_model.User, request issue_service.IssueSearchRequest) (*issue_service.IssueSearchPage, error) {
+func (nativeIssueCollaborationReader) SearchIssues(ctx context.Context, doer *user_model.User, request issue_service.SearchRequest) (*issue_service.SearchPage, error) {
 	return issue_service.SearchRepositoryIssues(ctx, doer, request)
 }
 
-func (nativeIssueCollaborationReader) ListComments(ctx context.Context, doer *user_model.User, request issue_service.IssueCommentPageRequest) (*issue_service.IssueCommentPage, error) {
+func (nativeIssueCollaborationReader) ListComments(ctx context.Context, doer *user_model.User, request issue_service.CommentPageRequest) (*issue_service.CommentPage, error) {
 	return issue_service.ListPlainIssueComments(ctx, doer, request)
 }
 
@@ -192,7 +193,7 @@ func (tools *issueCollaborationReadTools) listComments(ctx context.Context, _ *m
 		return collaborationReadError[issueCommentListOutput](issueCommentListContent, failure)
 	}
 	defer release()
-	page, err := tools.reader.ListComments(executionCtx, doer, issue_service.IssueCommentPageRequest{
+	page, err := tools.reader.ListComments(executionCtx, doer, issue_service.CommentPageRequest{
 		Owner: input.Repository.Owner, Repository: input.Repository.Name, Number: input.Number, AfterID: afterID, Limit: limit,
 	})
 	if err != nil {
@@ -291,7 +292,7 @@ func readFailure(parentCtx, executionCtx context.Context, err error) error {
 	return err
 }
 
-func collaborationReadError[T collaborationOutput](content string, err error) (*mcpsdk.CallToolResult, T, error) {
+func collaborationReadError[T collaborationOutput](content string, err error) (*mcpsdk.CallToolResult, T, error) { //nolint:unparam // matches the tool handler signature so handlers return it directly
 	var output T
 	status, problem := "error", (*workProblem)(nil)
 	var failure *collaborationFailure
@@ -329,31 +330,29 @@ func boundedCollaborationRead[T collaborationOutput](content string, output T, m
 	return workToolResult(content, false), output, nil
 }
 
-func (input issueSearchInput) serviceRequest() (issue_service.IssueSearchRequest, error) {
+func (input issueSearchInput) serviceRequest() (issue_service.SearchRequest, error) {
 	limit, cursor, err := input.Page.bounds(defaultIssueSearchLimit, maxIssueSearchLimit)
 	if err != nil || !validWorkRepository(input.Repository) || utf8.RuneCountInString(input.Query) > maxIssueSearchQueryLength ||
 		strings.IndexByte(input.Query, 0) >= 0 || len(input.Labels) > maxIssueSearchLabels {
-		return issue_service.IssueSearchRequest{}, errInvalidCollaborationInput
+		return issue_service.SearchRequest{}, errInvalidCollaborationInput
 	}
 	page := int64(1)
 	if cursor != "" {
 		var ok bool
 		if page, ok = decodeCollaborationCursor("page", cursor); !ok || page < 2 || page > 10000 {
-			return issue_service.IssueSearchRequest{}, errInvalidCollaborationInput
+			return issue_service.SearchRequest{}, errInvalidCollaborationInput
 		}
 	}
-	state := issue_service.IssueState(defaultString(input.State, string(issue_service.IssueStateOpen)))
-	kind := issue_service.IssueKind(defaultString(input.Kind, string(issue_service.IssueKindAll)))
-	if (state != issue_service.IssueStateOpen && state != issue_service.IssueStateClosed && state != issue_service.IssueStateAll) ||
-		(kind != issue_service.IssueKindIssue && kind != issue_service.IssueKindPullRequest && kind != issue_service.IssueKindAll) {
-		return issue_service.IssueSearchRequest{}, errInvalidCollaborationInput
+	state := issue_service.State(defaultString(input.State, string(issue_service.StateOpen)))
+	kind := issue_service.Kind(defaultString(input.Kind, string(issue_service.KindAll)))
+	if (state != issue_service.StateOpen && state != issue_service.StateClosed && state != issue_service.StateAll) ||
+		(kind != issue_service.KindIssue && kind != issue_service.KindPullRequest && kind != issue_service.KindAll) {
+		return issue_service.SearchRequest{}, errInvalidCollaborationInput
 	}
-	for _, name := range input.Labels {
-		if name == "" {
-			return issue_service.IssueSearchRequest{}, errInvalidCollaborationInput
-		}
+	if slices.Contains(input.Labels, "") {
+		return issue_service.SearchRequest{}, errInvalidCollaborationInput
 	}
-	return issue_service.IssueSearchRequest{
+	return issue_service.SearchRequest{
 		Owner: input.Repository.Owner, Repository: input.Repository.Name, Keyword: strings.TrimSpace(input.Query),
 		State: state, Kind: kind, Labels: input.Labels, Page: int(page), PageSize: limit,
 	}, nil

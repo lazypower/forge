@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func issueIndexes(page *IssueSearchPage) []int64 {
+func issueIndexes(page *SearchPage) []int64 {
 	indexes := make([]int64, 0, len(page.Issues))
 	for _, issue := range page.Issues {
 		indexes = append(indexes, issue.Index)
@@ -28,7 +28,7 @@ func issueIndexes(page *IssueSearchPage) []int64 {
 func TestSearchRepositoryIssuesRespectsKindStateAndLabels(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
-	search := func(request IssueSearchRequest) *IssueSearchPage {
+	search := func(request SearchRequest) *SearchPage {
 		t.Helper()
 		request.Owner, request.Repository, request.Page = "user2", "repo1", 1
 		if request.PageSize == 0 {
@@ -39,17 +39,17 @@ func TestSearchRepositoryIssuesRespectsKindStateAndLabels(t *testing.T) {
 		return page
 	}
 
-	assert.ElementsMatch(t, []int64{1}, issueIndexes(search(IssueSearchRequest{State: IssueStateOpen, Kind: IssueKindIssue})))
-	assert.ElementsMatch(t, []int64{2, 3, 5}, issueIndexes(search(IssueSearchRequest{State: IssueStateOpen, Kind: IssueKindPullRequest})))
-	assert.ElementsMatch(t, []int64{4}, issueIndexes(search(IssueSearchRequest{State: IssueStateClosed, Kind: IssueKindAll})))
-	assert.ElementsMatch(t, []int64{1, 2}, issueIndexes(search(IssueSearchRequest{State: IssueStateAll, Kind: IssueKindAll, Labels: []string{"label1"}})))
-	assert.Empty(t, search(IssueSearchRequest{State: IssueStateAll, Kind: IssueKindAll, Labels: []string{"label1", "label2"}}).Issues)
-	assert.Empty(t, search(IssueSearchRequest{State: IssueStateAll, Kind: IssueKindAll, Labels: []string{"missing"}}).Issues)
+	assert.ElementsMatch(t, []int64{1}, issueIndexes(search(SearchRequest{State: StateOpen, Kind: KindIssue})))
+	assert.ElementsMatch(t, []int64{2, 3, 5}, issueIndexes(search(SearchRequest{State: StateOpen, Kind: KindPullRequest})))
+	assert.ElementsMatch(t, []int64{4}, issueIndexes(search(SearchRequest{State: StateClosed, Kind: KindAll})))
+	assert.ElementsMatch(t, []int64{1, 2}, issueIndexes(search(SearchRequest{State: StateAll, Kind: KindAll, Labels: []string{"label1"}})))
+	assert.Empty(t, search(SearchRequest{State: StateAll, Kind: KindAll, Labels: []string{"label1", "label2"}}).Issues)
+	assert.Empty(t, search(SearchRequest{State: StateAll, Kind: KindAll, Labels: []string{"missing"}}).Issues)
 
-	paged := search(IssueSearchRequest{State: IssueStateAll, Kind: IssueKindAll, PageSize: 2})
+	paged := search(SearchRequest{State: StateAll, Kind: KindAll, PageSize: 2})
 	assert.Len(t, paged.Issues, 2)
 	assert.True(t, paged.HasMore)
-	labeled := search(IssueSearchRequest{State: IssueStateOpen, Kind: IssueKindIssue})
+	labeled := search(SearchRequest{State: StateOpen, Kind: KindIssue})
 	require.Len(t, labeled.Issues, 1)
 	require.NotNil(t, labeled.Issues[0].Poster)
 	require.Len(t, labeled.Issues[0].Labels, 1)
@@ -59,20 +59,20 @@ func TestSearchRepositoryIssuesRespectsKindStateAndLabels(t *testing.T) {
 func TestSearchRepositoryIssuesDoesNotDiscloseUnreadableTargets(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	outsider := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
-	for _, target := range []IssueSearchRequest{
+	for _, target := range []SearchRequest{
 		{Owner: "user2", Repository: "repo2"},   // private, no access
 		{Owner: "user2", Repository: "missing"}, // nonexistent
 	} {
-		target.State, target.Kind, target.Page, target.PageSize = IssueStateAll, IssueKindAll, 1, 20
+		target.State, target.Kind, target.Page, target.PageSize = StateAll, KindAll, 1, 20
 		_, err := SearchRepositoryIssues(t.Context(), outsider, target)
 		assert.ErrorIs(t, err, ErrCollaborationUnavailable)
 	}
 
 	_, err := db.DeleteByBean(t.Context(), &repo_model.RepoUnit{RepoID: 1, Type: unit.TypeIssues})
 	require.NoError(t, err)
-	_, err = SearchRepositoryIssues(t.Context(), outsider, IssueSearchRequest{Owner: "user2", Repository: "repo1", State: IssueStateAll, Kind: IssueKindIssue, Page: 1, PageSize: 20})
+	_, err = SearchRepositoryIssues(t.Context(), outsider, SearchRequest{Owner: "user2", Repository: "repo1", State: StateAll, Kind: KindIssue, Page: 1, PageSize: 20})
 	assert.ErrorIs(t, err, ErrCollaborationUnavailable)
-	page, err := SearchRepositoryIssues(t.Context(), outsider, IssueSearchRequest{Owner: "user2", Repository: "repo1", State: IssueStateAll, Kind: IssueKindAll, Page: 1, PageSize: 20})
+	page, err := SearchRepositoryIssues(t.Context(), outsider, SearchRequest{Owner: "user2", Repository: "repo1", State: StateAll, Kind: KindAll, Page: 1, PageSize: 20})
 	require.NoError(t, err)
 	for _, issue := range page.Issues {
 		assert.True(t, issue.IsPull, "issues must not be listed when only pull requests are readable")
@@ -83,7 +83,7 @@ func TestSearchRepositoryIssuesDoesNotDiscloseUnreadableTargets(t *testing.T) {
 func TestListPlainIssueCommentsPagesPlainCommentsOnly(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
-	first, err := ListPlainIssueComments(t.Context(), reader, IssueCommentPageRequest{Owner: "user2", Repository: "repo1", Number: 1, Limit: 1})
+	first, err := ListPlainIssueComments(t.Context(), reader, CommentPageRequest{Owner: "user2", Repository: "repo1", Number: 1, Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, first.Comments, 1)
 	assert.True(t, first.HasMore)
@@ -91,7 +91,7 @@ func TestListPlainIssueCommentsPagesPlainCommentsOnly(t *testing.T) {
 	require.NotNil(t, first.Comments[0].Poster)
 	require.NotNil(t, first.Comments[0].Issue)
 
-	rest, err := ListPlainIssueComments(t.Context(), reader, IssueCommentPageRequest{Owner: "user2", Repository: "repo1", Number: 1, AfterID: first.Comments[0].ID, Limit: 10})
+	rest, err := ListPlainIssueComments(t.Context(), reader, CommentPageRequest{Owner: "user2", Repository: "repo1", Number: 1, AfterID: first.Comments[0].ID, Limit: 10})
 	require.NoError(t, err)
 	assert.False(t, rest.HasMore)
 	for _, comment := range rest.Comments {
@@ -99,11 +99,11 @@ func TestListPlainIssueCommentsPagesPlainCommentsOnly(t *testing.T) {
 		assert.Greater(t, comment.ID, first.Comments[0].ID)
 	}
 
-	pull, err := ListPlainIssueComments(t.Context(), reader, IssueCommentPageRequest{Owner: "user2", Repository: "repo1", Number: 2, Limit: 50})
+	pull, err := ListPlainIssueComments(t.Context(), reader, CommentPageRequest{Owner: "user2", Repository: "repo1", Number: 2, Limit: 50})
 	require.NoError(t, err)
 	assert.Empty(t, pull.Comments, "code and review comments are not plain comments")
 
-	for _, request := range []IssueCommentPageRequest{
+	for _, request := range []CommentPageRequest{
 		{Owner: "user2", Repository: "repo2", Number: 1, Limit: 10}, // private
 		{Owner: "user2", Repository: "repo1", Number: 999, Limit: 10},
 	} {
