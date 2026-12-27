@@ -35,7 +35,7 @@ func TestMCPWorkReplayAcrossGrantReplacement(t *testing.T) {
 		{RepoID: repo.ID, Type: unit.TypeProjects, Config: &repo_model.ProjectsConfig{ProjectsMode: repo_model.ProjectsModeRepo}},
 	}, nil))
 	first := bootstrapMCPGrantRegistration(t, "Example harness", "First installation")
-	code, _ := consentMCPGrant(t, login, first, oauth2_provider.MCPWorkWriteScope, true)
+	code, _ := consentMCPGrant(t, login, first, "read:repository work:plan", true)
 	tokens := exchangeMCPGrantCode(t, first, code, http.StatusOK)
 	firstGrant := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ApplicationID: first.ID, UserID: 2})
 	input := map[string]any{
@@ -69,7 +69,7 @@ func TestMCPWorkReplayAcrossGrantReplacement(t *testing.T) {
 	rotated := refreshMCPGrant(t, first, tokens.RefreshToken, http.StatusOK)
 	assertReplay(rotated.AccessToken)
 
-	readCode, _ := consentMCPGrant(t, login, first, oauth2_provider.MCPReadScope, true)
+	readCode, _ := consentMCPGrant(t, login, first, "read:repository", true)
 	readTokens := exchangeMCPGrantCode(t, first, readCode, http.StatusOK)
 	assertMCPGrantLineageRejected(t, first, []string{code}, []*oauth2_provider.AccessTokenResponse{tokens, rotated})
 	denied := mcpWorkHTTPStructured(t, callMCPWorkHTTP(t, readTokens.AccessToken, "work_plan.begin", input, meta))
@@ -77,7 +77,7 @@ func TestMCPWorkReplayAcrossGrantReplacement(t *testing.T) {
 	assert.NotContains(t, denied, "operation")
 	assert.Equal(t, counts, mcpWorkDogfoodNativeCounts(t))
 
-	replacementCode, _ := consentMCPGrant(t, login, first, oauth2_provider.MCPWorkWriteScope, true)
+	replacementCode, _ := consentMCPGrant(t, login, first, "read:repository work:plan", true)
 	replacementTokens := exchangeMCPGrantCode(t, first, replacementCode, http.StatusOK)
 	replacementGrant := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ApplicationID: first.ID, UserID: 2})
 	require.NotEqual(t, firstGrant.ID, replacementGrant.ID)
@@ -90,7 +90,7 @@ func TestMCPWorkReplayAcrossGrantReplacement(t *testing.T) {
 	assertMCPGrantLineageRejected(t, first, []string{replacementCode}, []*oauth2_provider.AccessTokenResponse{replacementTokens})
 	second := bootstrapMCPGrantRegistration(t, "Example harness", "Second installation")
 	require.NotEqual(t, first.ClientID, second.ClientID)
-	secondCode, _ := consentMCPGrant(t, login, second, oauth2_provider.MCPWorkWriteScope, true)
+	secondCode, _ := consentMCPGrant(t, login, second, "read:repository work:plan", true)
 	secondTokens := exchangeMCPGrantCode(t, second, secondCode, http.StatusOK)
 	assertReplay(secondTokens.AccessToken)
 }

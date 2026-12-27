@@ -40,7 +40,7 @@ func prepareMCPGrantService(t *testing.T) (*auth_model.OAuth2Application, *auth_
 	t.Cleanup(test_module.MockVariableValue(&setting.MCP.WorkMutationEnabled, true))
 	app, err := auth_model.CreateMCPClientRegistration(t.Context(), "Harness", "Installation", []string{"http://127.0.0.1/callback"}, auth_model.MCPRedirectClassLoopback, time.Now().Add(30*time.Minute), 10)
 	require.NoError(t, err)
-	app, grant, _, err := auth_model.ApproveMCPClientRegistration(t.Context(), app.ID, 1, MCPReadScope, "", "http://127.0.0.1:49152/callback", "challenge", "S256", setting.MCPResource(), time.Now())
+	app, grant, _, err := auth_model.ApproveMCPClientRegistration(t.Context(), app.ID, 1, "read:repository", "", "http://127.0.0.1:49152/callback", "challenge", "S256", setting.MCPResource(), time.Now())
 	require.NoError(t, err)
 	return app, grant, newTestSigningKey(t, "01234567890123456789012345678901")
 }
@@ -115,7 +115,7 @@ func TestMCPGrantIssuanceRace(t *testing.T) {
 			if revoke {
 				err = auth_model.RevokeOAuth2Grant(t.Context(), grant.ID, grant.UserID)
 			} else {
-				_, _, _, err = auth_model.ApproveMCPClientRegistration(t.Context(), app.ID, grant.UserID, MCPWorkWriteScope, "", "http://127.0.0.1:49152/callback", "challenge", "S256", setting.MCPResource(), time.Now())
+				_, _, _, err = auth_model.ApproveMCPClientRegistration(t.Context(), app.ID, grant.UserID, "read:repository work:plan", "", "http://127.0.0.1:49152/callback", "challenge", "S256", setting.MCPResource(), time.Now())
 			}
 			close(paused.resume)
 			require.NoError(t, err)

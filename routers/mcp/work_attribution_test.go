@@ -158,7 +158,7 @@ func TestMutationWithoutRuntimeAttribution(t *testing.T) {
 		assert.EqualValues(t, 1, authority.PrincipalID)
 		assert.EqualValues(t, 8, authority.OAuthApplicationID)
 		assert.EqualValues(t, 9, authority.OAuthGrantID)
-		assert.Equal(t, "work-planning", authority.Profile)
+		assert.Equal(t, "read:repository work:plan", authority.Scope)
 		assert.Equal(t, "Registered Client", authority.RegisteredClientLabel)
 		assert.Equal(t, "Registered Installation", authority.RegisteredInstallationLabel)
 		execution := committedMutation(mcpwork_model.OutcomeApplied, false)

@@ -26,6 +26,8 @@ func TestProtectedResourceMetadata(t *testing.T) {
 	defer test_module.MockVariableValue(&setting.AppURL, "https://forge.example/forge/")()
 	defer test_module.MockVariableValue(&setting.OAuth2.JWTClaimIssuer, "https://forge.example/forge")()
 	defer test_module.MockVariableValue(&setting.MCP.WorkMutationEnabled, false)()
+	defer test_module.MockVariableValue(&setting.MCP.IssueCollaborationEnabled, false)()
+	defer test_module.MockVariableValue(&setting.MCP.ActionsRerunEnabled, false)()
 	req := httptest.NewRequest(http.MethodGet, setting.MCPProtectedResourceMetadataPath(), nil)
 	resp := httptest.NewRecorder()
 
@@ -46,7 +48,14 @@ func TestProtectedResourceMetadata(t *testing.T) {
 	ProtectedResourceMetadata().ServeHTTP(resp, req)
 	require.Equal(t, http.StatusOK, resp.Code)
 	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &metadata))
-	assert.Equal(t, []string{"read:repository", "write:issue", "write:repository"}, metadata.ScopesSupported)
+	assert.Equal(t, []string{"read:repository", "work:plan"}, metadata.ScopesSupported)
+
+	setting.MCP.IssueCollaborationEnabled = true
+	resp = httptest.NewRecorder()
+	ProtectedResourceMetadata().ServeHTTP(resp, req)
+	require.Equal(t, http.StatusOK, resp.Code)
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &metadata))
+	assert.Equal(t, []string{"read:repository", "work:plan", "issue:label", "issue:comment"}, metadata.ScopesSupported)
 }
 
 func TestOAuthBearerChallenges(t *testing.T) {

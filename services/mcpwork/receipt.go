@@ -56,7 +56,6 @@ type Authority struct {
 	CredentialJTI               string
 	Audience                    string
 	Scope                       string
-	Profile                     string
 	RegisteredClientLabel       string
 	RegisteredInstallationLabel string
 }
@@ -221,7 +220,6 @@ func (s *Service) prepare(request Request) (*preparedRequest, error) {
 	if len(request.Tool) == 0 || len(request.Tool) > 64 || len(request.SchemaVersion) == 0 || len(request.SchemaVersion) > 16 ||
 		request.Authority.PrincipalID <= 0 || request.Authority.OAuthApplicationID <= 0 || request.Authority.OAuthGrantID <= 0 ||
 		request.Authority.Scope == "" || len(request.Authority.Scope) > 255 ||
-		request.Authority.Profile == "" || len(request.Authority.Profile) > 32 ||
 		!validAttributionLabel(request.Authority.RegisteredClientLabel, 128, true) ||
 		!validAttributionLabel(request.Authority.RegisteredInstallationLabel, 128, false) ||
 		strings.TrimSpace(request.Authority.RegisteredClientLabel) != request.Authority.RegisteredClientLabel ||
@@ -326,7 +324,6 @@ func (s *Service) executeOnce(ctx context.Context, prepared *preparedRequest, op
 			Tool: prepared.request.Tool, SchemaVersion: prepared.request.SchemaVersion,
 			ApplicationID: prepared.request.Authority.OAuthApplicationID, GrantID: prepared.request.Authority.OAuthGrantID,
 			CredentialID: prepared.request.Authority.CredentialJTI, Scope: prepared.request.Authority.Scope,
-			Profile:                     prepared.request.Authority.Profile,
 			RegisteredClientLabel:       prepared.request.Authority.RegisteredClientLabel,
 			RegisteredInstallationLabel: prepared.request.Authority.RegisteredInstallationLabel,
 			Harness:                     prepared.request.ClientAttribution.Harness, HarnessVersion: prepared.request.ClientAttribution.HarnessVersion,

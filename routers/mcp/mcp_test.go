@@ -25,6 +25,17 @@ func newServer(pullTool *pullRequestInspectionTool, workTools *workInspectionToo
 	return newServerWithWorkMutations(pullTool, workTools, nil, workInspectionEnabled, false)
 }
 
+func newServerWithWorkMutations(pullTool *pullRequestInspectionTool, workTools *workInspectionTools, mutationTools *workMutationTools, workInspectionEnabled, workMutationEnabled bool) *mcpsdk.Server {
+	tools := serverTools{pullInspection: pullTool}
+	if workInspectionEnabled {
+		tools.workInspection = workTools
+	}
+	if workMutationEnabled {
+		tools.workMutation = mutationTools
+	}
+	return newToolServer(tools)
+}
+
 const (
 	testProtocolVersion = "2026-07-28"
 	testDiscoverBody    = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`
@@ -420,5 +431,43 @@ func TestEndpointPropagatesRequestCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("MCP request did not finish after cancellation")
+	}
+}
+
+func TestEndpointToolDiscoveryFollowsOperatorFlags(t *testing.T) {
+	original := setting.MCP
+	t.Cleanup(func() { setting.MCP = original })
+	reads := []string{issueSearchToolName, issueCommentListToolName, labelListToolName}
+	workMutations := []string{workPlanBeginToolName, workItemReviseToolName, workPlanReviseToolName}
+	for _, test := range []struct {
+		name                                      string
+		authentication                            setting.MCPAuthenticationProfile
+		workMutation, collaboration, actionsRerun bool
+		want                                      []string
+	}{
+		{name: "oauth defaults", authentication: setting.MCPAuthenticationProfileOAuth},
+		{name: "oauth collaboration", authentication: setting.MCPAuthenticationProfileOAuth, collaboration: true, want: append([]string{issueLabelToolName, issueCommentToolName}, reads...)},
+		{name: "oauth rerun", authentication: setting.MCPAuthenticationProfileOAuth, actionsRerun: true, want: []string{actionsRunRerunToolName}},
+		{name: "oauth work mutation", authentication: setting.MCPAuthenticationProfileOAuth, workMutation: true, want: workMutations},
+		{
+			name: "oauth everything", authentication: setting.MCPAuthenticationProfileOAuth, workMutation: true, collaboration: true, actionsRerun: true,
+			want: append(append([]string{issueLabelToolName, issueCommentToolName, actionsRunRerunToolName}, reads...), workMutations...),
+		},
+		{name: "pat never lists mutations", authentication: setting.MCPAuthenticationProfilePAT, workMutation: true, collaboration: true, actionsRerun: true, want: reads},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			setting.MCP.Authentication = test.authentication
+			setting.MCP.WorkMutationEnabled = test.workMutation
+			setting.MCP.IssueCollaborationEnabled = test.collaboration
+			setting.MCP.ActionsRerunEnabled = test.actionsRerun
+			session := connectToolServer(t, newEndpointTools(newToolExecutor(1, time.Second)))
+			listed, err := session.ListTools(t.Context(), nil)
+			require.NoError(t, err)
+			names := make([]string, 0, len(listed.Tools))
+			for _, tool := range listed.Tools {
+				names = append(names, tool.Name)
+			}
+			assert.ElementsMatch(t, append([]string{pullRequestInspectToolName}, test.want...), names)
+		})
 	}
 }

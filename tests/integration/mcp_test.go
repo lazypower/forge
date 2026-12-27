@@ -317,7 +317,7 @@ func TestMCPOAuthAuthenticationProfile(t *testing.T) {
 	defer test.MockVariableValue(&setting.MCP.Enabled, true)()
 	defer test.MockVariableValue(&setting.MCP.Authentication, setting.MCPAuthenticationProfileOAuth)()
 	require.NoError(t, auth_model.Init(t.Context()))
-	_, grant := newFinalizedMCPRegistration(t, 2, oauth2_provider.MCPReadScope, "http://127.0.0.1/callback")
+	_, grant := newFinalizedMCPRegistration(t, 2, "read:repository", "http://127.0.0.1/callback")
 	resource := setting.MCPResource()
 	sign := func(audience string, expiresAt time.Time) string {
 		token := &oauth2_provider.Token{
@@ -361,13 +361,16 @@ func TestMCPOAuthAuthenticationProfile(t *testing.T) {
 		})
 	}
 
-	grant.Scope = "read:user"
-	_, err := db.GetEngine(t.Context()).ID(grant.ID).Cols("scope").Update(grant)
-	require.NoError(t, err)
-	failure := MakeRequest(t, newMCPDiscoverRequest(t, "/mcp").AddTokenAuth(accessToken), http.StatusUnauthorized)
-	assert.Contains(t, failure.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+	defer test.MockVariableValue(&setting.MCP.WorkMutationEnabled, true)()
+	for _, scope := range []string{"read:user", "read:repository write:issue write:repository"} {
+		grant.Scope = scope
+		_, err := db.GetEngine(t.Context()).ID(grant.ID).Cols("scope").Update(grant)
+		require.NoError(t, err)
+		failure := MakeRequest(t, newMCPDiscoverRequest(t, "/mcp").AddTokenAuth(accessToken), http.StatusUnauthorized)
+		assert.Contains(t, failure.Header().Get("WWW-Authenticate"), `error="invalid_token"`, scope)
+	}
 	grant.Scope = "read:repository"
-	_, err = db.GetEngine(t.Context()).ID(grant.ID).Cols("scope").Update(grant)
+	_, err := db.GetEngine(t.Context()).ID(grant.ID).Cols("scope").Update(grant)
 	require.NoError(t, err)
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})

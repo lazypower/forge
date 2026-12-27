@@ -62,7 +62,6 @@ type Receipt struct {
 	CreatedUnix                 timeutil.TimeStamp `xorm:"created"`
 	CommittedUnix               timeutil.TimeStamp `xorm:"INDEX"`
 	TombstonedUnix              timeutil.TimeStamp `xorm:"INDEX"`
-	Profile                     string             `xorm:"VARCHAR(32) NOT NULL"`
 	RegisteredClientLabel       string             `xorm:"VARCHAR(128) NOT NULL"`
 	RegisteredInstallationLabel string             `xorm:"VARCHAR(128) NOT NULL"`
 	Harness                     string             `xorm:"VARCHAR(128) NOT NULL"`
@@ -306,7 +305,7 @@ func minimizeReceipt(ctx context.Context, receiptID int64, tombstonedAt timeutil
 	}
 	_, err := db.GetEngine(ctx).Table(new(Receipt)).ID(receiptID).Where("tombstoned_unix = 0").Update(map[string]any{
 		"operation_uuid": "", "tool": "", "schema_version": "", "application_id": int64(0), "grant_id": int64(0),
-		"credential_id": "", "scope": "", "profile": "", "registered_client_label": "", "registered_installation_label": "",
+		"credential_id": "", "scope": "", "registered_client_label": "", "registered_installation_label": "",
 		"harness": "", "harness_version": "", "model": "", "attribution_source": "", "origin": "", "outcome": "", "problem_code": "",
 		"created_unix": timeutil.TimeStamp(0), "committed_unix": timeutil.TimeStamp(0), "tombstoned_unix": tombstonedAt,
 	})

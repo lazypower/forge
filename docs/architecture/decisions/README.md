@@ -28,3 +28,4 @@ dependency is accepted or implemented.
 | [0002](0002-native-semantic-mcp.md) | Implemented | Native semantic MCP |
 | [0003](0003-authoritative-work-planning.md) | Proposed | Authoritative work planning |
 | [0004](0004-safe-mcp-work-planning.md) | Proposed | Safe MCP work planning |
+| [0005](0005-mcp-collaboration-capabilities.md) | Proposed | MCP collaboration capabilities |

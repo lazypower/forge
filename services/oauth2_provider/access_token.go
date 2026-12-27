@@ -135,17 +135,17 @@ func NewAccessTokenResponse(ctx context.Context, grant *auth.OAuth2Grant, server
 
 // NewMCPAccessTokenResponse issues tokens bound to one finalized MCP client registration.
 func NewMCPAccessTokenResponse(ctx context.Context, app *auth.OAuth2Application, grant *auth.OAuth2Grant, serverKey, clientKey JWTSigningKey) (*AccessTokenResponse, *AccessTokenError) {
-	if _, err := MCPProfileForAccessToken(app, grant); err != nil {
+	if _, err := MCPGrantScopeForAccessToken(app, grant); err != nil {
 		return nil, &AccessTokenError{
 			ErrorCode:        AccessTokenErrorCodeInvalidGrant,
-			ErrorDescription: "grant does not match the MCP profile",
+			ErrorDescription: "grant does not match the MCP grant",
 		}
 	}
 	principal, err := user_model.GetUserByID(ctx, grant.UserID)
 	if err != nil || principal == nil || !principal.IsActive || principal.ProhibitLogin {
 		return nil, &AccessTokenError{
 			ErrorCode:        AccessTokenErrorCodeInvalidGrant,
-			ErrorDescription: "principal does not match the MCP profile",
+			ErrorDescription: "principal does not match the MCP grant",
 		}
 	}
 	// Sign first so a signing failure preserves the current refresh credential and rotation time.

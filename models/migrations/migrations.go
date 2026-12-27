@@ -426,6 +426,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(346, "Add constrained MCP client registrations", v1_27.AddMCPClientRegistrationSchema),
 		newMigration(347, "Record OAuth2 grant credential rotation time", v1_27.AddOAuth2GrantCredentialRotation),
 		newMigration(348, "Add MCP Work client attribution", v1_27.AddMCPWorkClientAttribution),
+		newMigration(349, "Drop MCP Work receipt profile", v1_27.DropMCPWorkReceiptProfile),
 	}
 	return preparedMigrations
 }

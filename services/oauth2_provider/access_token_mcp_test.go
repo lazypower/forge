@@ -89,7 +89,7 @@ func TestNewMCPWorkWriteAccessTokenResponse(t *testing.T) {
 	defer test_module.MockVariableValue(&setting.OAuth2.JWTClaimIssuer, "https://forge.example")()
 	key := newTestSigningKey(t, "01234567890123456789012345678901")
 	grant := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ID: 1})
-	grant.Scope = MCPWorkWriteScope
+	grant.Scope = "read:repository work:plan"
 	app := testMCPApplication()
 	app.ID = grant.ApplicationID
 	app.MCPBoundUserID = grant.UserID

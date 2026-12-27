@@ -84,15 +84,14 @@ func TestPATVerifier(t *testing.T) {
 func TestAuthenticatedOAuthCredentialContext(t *testing.T) {
 	principal := &user_model.User{ID: 7, IsActive: true, Type: user_model.UserTypeIndividual}
 	application := &auth_model.OAuth2Application{ID: 8, ClientID: "mcp_test_client", MCPRegistrationState: auth_model.MCPRegistrationStateFinalized, MCPBoundUserID: principal.ID}
-	grant := &auth_model.OAuth2Grant{ID: 9, ApplicationID: application.ID, UserID: principal.ID, Scope: oauth2_provider.MCPWorkWriteScope}
+	grant := &auth_model.OAuth2Grant{ID: 9, ApplicationID: application.ID, UserID: principal.ID, Scope: "read:repository work:plan"}
 	credential := &verifiedOAuthCredential{
 		Principal:      principal,
 		Application:    application,
 		Grant:          grant,
 		CredentialID:   "0f0f7a12-6657-4a3a-b8b2-a7d0d40f87b2",
-		Profile:        auth_model.MCPProfileWorkPlanning,
-		CanonicalScope: oauth2_provider.MCPWorkWriteScope,
-		Scopes:         []string{"read:repository", "write:issue", "write:repository"},
+		CanonicalScope: "read:repository work:plan",
+		Scopes:         []string{"read:repository", "work:plan"},
 	}
 	verifier := func(context.Context, string, *http.Request) (*mcpauth.TokenInfo, error) {
 		return &mcpauth.TokenInfo{
@@ -272,4 +271,13 @@ func TestPATMissingExpirationIsLimitedToAuthenticatedEndpoint(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, resp.Code)
 	assert.Contains(t, resp.Body.String(), `"name":"forge"`)
+}
+
+func TestVerifiedOAuthCredentialGrants(t *testing.T) {
+	credential := &verifiedOAuthCredential{Scopes: []string{"read:repository", "issue:label", "issue:comment"}}
+	assert.True(t, credential.Grants(oauth2_provider.MCPCapabilityIssueLabel))
+	assert.True(t, credential.Grants(oauth2_provider.MCPCapabilityIssueComment))
+	assert.False(t, credential.Grants(oauth2_provider.MCPCapabilityWorkPlan))
+	assert.False(t, credential.Grants(oauth2_provider.MCPCapabilityActionsRerun))
+	assert.False(t, (*verifiedOAuthCredential)(nil).Grants(oauth2_provider.MCPCapabilityWorkPlan))
 }

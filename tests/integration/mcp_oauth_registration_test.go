@@ -16,7 +16,6 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/routers"
-	"gitea.dev/services/oauth2_provider"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -53,7 +52,7 @@ func TestMCPClientRegistrationConsentLifecycle(t *testing.T) {
 	authorizationPath := func(app *auth_model.OAuth2Application) string {
 		query := url.Values{
 			"client_id": {app.ClientID}, "redirect_uri": {callback}, "response_type": {"code"},
-			"state": {state}, "scope": {oauth2_provider.MCPReadScope}, "resource": {setting.MCPResource()},
+			"state": {state}, "scope": {"read:repository"}, "resource": {setting.MCPResource()},
 			"code_challenge_method": {"S256"}, "code_challenge": {"mcp-consent-challenge"},
 		}
 		return "/login/oauth/authorize?" + query.Encode()
@@ -61,7 +60,7 @@ func TestMCPClientRegistrationConsentLifecycle(t *testing.T) {
 	consentValues := func(app *auth_model.OAuth2Application, granted string) map[string]string {
 		return map[string]string{
 			"client_id": app.ClientID, "redirect_uri": callback, "state": state,
-			"scope": oauth2_provider.MCPReadScope, "resource": setting.MCPResource(), "granted": granted,
+			"scope": "read:repository", "resource": setting.MCPResource(), "granted": granted,
 		}
 	}
 	admissionCount := func(t *testing.T) int {
@@ -95,7 +94,7 @@ func TestMCPClientRegistrationConsentLifecycle(t *testing.T) {
 	})
 
 	t.Run("denied finalized reconnect preserves authority", func(t *testing.T) {
-		app, grant := newFinalizedMCPRegistration(t, 2, oauth2_provider.MCPReadScope, callback)
+		app, grant := newFinalizedMCPRegistration(t, 2, "read:repository", callback)
 		outstanding, codes := admissionCount(t), unittest.GetCount(t, new(auth_model.OAuth2AuthorizationCode))
 		login.MakeRequest(t, NewRequest(t, http.MethodGet, authorizationPath(app)), http.StatusOK)
 		login.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, "/login/oauth/grant", consentValues(app, "false")), http.StatusSeeOther)

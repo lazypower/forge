@@ -60,7 +60,7 @@ func TestMCPWorkPlanningDogfoodWithOfficialClient(t *testing.T) {
 	defer test.MockVariableValue(&testWebRoutes, routers.NormalRoutes())()
 	productionRoutes = testWebRoutes
 
-	readSession, _ := connectMCPWorkProfile(t, forgeServer, oauth2_provider.MCPReadScope)
+	readSession, _ := connectMCPWorkProfile(t, forgeServer, "read:repository")
 	readTools, err := readSession.ListTools(t.Context(), nil)
 	require.NoError(t, err)
 	assertMCPWorkToolNames(t, readTools)
@@ -71,7 +71,7 @@ func TestMCPWorkPlanningDogfoodWithOfficialClient(t *testing.T) {
 	assert.Equal(t, "error", readRejected["status"])
 	assert.Equal(t, "not_permitted", readRejected["problem"].(map[string]any)["code"])
 
-	writeSession, writeApp := connectMCPWorkProfile(t, forgeServer, oauth2_provider.MCPWorkWriteScope)
+	writeSession, writeApp := connectMCPWorkProfile(t, forgeServer, "read:repository work:plan")
 	writeTools, err := writeSession.ListTools(t.Context(), nil)
 	require.NoError(t, err)
 	assertMCPWorkToolNames(t, writeTools)
@@ -295,8 +295,8 @@ func TestMCPWorkPlanningDogfoodWithOfficialClient(t *testing.T) {
 		readOnlyNames = append(readOnlyNames, tool.Name)
 	}
 	assert.ElementsMatch(t, []string{"pull_request.inspect", "work_item.inspect", "work_plan.inspect"}, readOnlyNames)
-	_, err = oauth2_provider.CanonicalMCPAuthorizationScope(writeApp, oauth2_provider.MCPWorkWriteScope)
-	require.ErrorIs(t, err, oauth2_provider.ErrInvalidMCPProfileRequest)
+	_, err = oauth2_provider.CanonicalMCPAuthorizationScope(writeApp, "read:repository work:plan")
+	require.ErrorIs(t, err, oauth2_provider.ErrInvalidMCPGrantRequest)
 	pullRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	pull, err := issues_model.GetPullRequestByIndex(t.Context(), pullRepo.ID, 3)
 	require.NoError(t, err)

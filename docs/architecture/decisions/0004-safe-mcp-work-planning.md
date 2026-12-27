@@ -10,6 +10,9 @@
 - Will partially supersede upon acceptance: ADR 0002's fixed pre-registered
   MCP-client, shared installation refresh-lineage, and deferred
   client-registration clauses
+- Will be partially superseded upon acceptance of
+  [ADR 0005](0005-mcp-collaboration-capabilities.md): the two exact consent
+  profiles and the deferral of MCP scope beyond work planning
 - Implementation plan:
   [ADR 0004 implementation plan](../plans/0004-mcp-work-planning-implementation.md)
 
